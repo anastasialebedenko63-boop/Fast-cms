@@ -30,7 +30,6 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var sessionManager: SessionManager
-    private lateinit var sitesSyncManager: SitesSyncManager
 
     private var currentRoute: String = ROUTE_HOME
     private var liveSyncJob: Job? = null
@@ -54,7 +53,6 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         sessionManager = SessionManager(this)
-        sitesSyncManager = SitesSyncManager(sessionManager)
 
         requestNotificationPermissionIfNeeded()
         setupWebView()
@@ -91,10 +89,9 @@ class MainActivity : AppCompatActivity() {
     private fun startLiveSyncLoop() {
         stopLiveSyncLoop()
         liveSyncJob = lifecycleScope.launch {
-            checkAndApplyHostingUpdates(showBanner = false)
             while (isActive) {
                 delay(POLL_INTERVAL_MS)
-                checkAndApplyHostingUpdates(showBanner = true)
+                sessionManager.syncCookiesToWebView()
             }
         }
     }
@@ -102,17 +99,6 @@ class MainActivity : AppCompatActivity() {
     private fun stopLiveSyncLoop() {
         liveSyncJob?.cancel()
         liveSyncJob = null
-    }
-
-    private suspend fun checkAndApplyHostingUpdates(showBanner: Boolean) {
-        val status = try {
-            sitesSyncManager.checkForRemoteUpdates()
-        } catch (_: Exception) {
-            return
-        }
-        if (status.hasNewChanges) {
-            reloadCurrentRouteFresh(showBanner = showBanner)
-        }
     }
 
     private fun reloadCurrentRouteFresh(showBanner: Boolean) {
