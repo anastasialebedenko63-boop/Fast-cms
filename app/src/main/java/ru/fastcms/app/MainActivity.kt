@@ -1,10 +1,7 @@
 package ru.fastcms.app
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,35 +18,35 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 import ru.fastcms.app.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var sessionManager: SessionManager
-    private lateinit var siteSyncManager: SiteSyncManager
-    private var currentRoute: String = ROUTE_HOME
-    private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
-    private var liveSyncJob: Job? = null
+    private lateinit var sitesSyncManager: SitesSyncManager
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        (application as? FastCmsApplication)?.scheduleNotificationWorker()
-    }
+    private var currentRoute: String = ROUTE_HOME
+    private var liveSyncJob: Job? = null
+    private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
+    private var isProgrammaticNavSelection: Boolean = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris ->
-        fileUploadCallback?.onReceiveValue(uris.toTypedArray())
+        fileUploadCallback?.onReceiveValue(uris?.toTypedArray() ?: emptyArray())
         fileUploadCallback = null
     }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,15 +54,16 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         sessionManager = SessionManager(this)
-        siteSyncManager = SiteSyncManager(sessionManager)
+        sitesSyncManager = SitesSyncManager(sessionManager)
+
         requestNotificationPermissionIfNeeded()
         setupWebView()
         setupBottomNavigation()
         setupAnalyticsButton()
         setupBackNavigation()
 
-        val initialRoute = intent?.getStringExtra(EXTRA_INITIAL_ROUTE) ?: ROUTE_HOME
-        navigateTo(initialRoute, forceReload = true, bypassCache = true)
+        val initialRoute = intent?.getStringExtra(EXTRA_INITIAL_ROUTE)?.takeIf { it.isNotBlank() } ?: ROUTE_HOME
+        navigateTo(initialRoute, forceReload = true)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -73,7 +71,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         val route = intent.getStringExtra(EXTRA_INITIAL_ROUTE)
         if (!route.isNullOrBlank()) {
-            navigateTo(route, forceReload = true, bypassCache = true)
+            navigateTo(route, forceReload = true)
         }
     }
 
@@ -93,7 +91,6 @@ class MainActivity : AppCompatActivity() {
     private fun startLiveSyncLoop() {
         stopLiveSyncLoop()
         liveSyncJob = lifecycleScope.launch {
-            // Немедленная проверка при возврате в приложение
             checkAndApplyHostingUpdates(showBanner = false)
             while (isActive) {
                 delay(POLL_INTERVAL_MS)
@@ -108,7 +105,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private suspend fun checkAndApplyHostingUpdates(showBanner: Boolean) {
-        val status = siteSyncManager.checkForRemoteChanges()
+        val status = try {
+            sitesSyncManager.checkForRemoteUpdates()
+        } catch (_: Exception) {
+            return
+        }
         if (status.hasNewChanges) {
             reloadCurrentRouteFresh(showBanner = showBanner)
         }
@@ -141,10 +142,10 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!granted) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }
@@ -170,7 +171,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                binding.progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                binding.progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
                 binding.progressBar.progress = newProgress
                 if (newProgress >= 100) {
                     binding.swipeRefresh.isRefreshing = false
@@ -190,10 +191,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
                 val uri = request?.url ?: return false
-                val host = uri.host?.lowercase().orEmpty()
-                if (host.endsWith("fast-cms.ru") || host.endsWith("xn--80aah1ahbhf0a.xn--p1ai")) {
+                val host = uri.host?.lowercase() ?: return false
+                if (host.endsWith("fast-cms.ru")) {
                     return false
                 }
                 return try {
@@ -204,7 +208,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 binding.progressBar.visibility = View.VISIBLE
             }
 
@@ -222,7 +226,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun injectSessionBridge(webView: WebView?) {
+    private fun injectSessionBridge(webView: WebView?) {
         val token = sessionManager.getAuthToken()
         val userId = sessionManager.getUserId()
         val role = sessionManager.getUserRole()
@@ -246,51 +250,68 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
+            if (isProgrammaticNavSelection) {
+                return@setOnItemSelectedListener true
+            }
             when (item.itemId) {
                 R.id.nav_home -> {
-                    navigateTo(ROUTE_HOME, forceReload = true, bypassCache = true)
+                    navigateTo(ROUTE_HOME, forceReload = true)
                     true
                 }
                 R.id.nav_cabinet -> {
-                    navigateTo(ROUTE_CABINET, forceReload = true, bypassCache = true)
+                    navigateTo(ROUTE_CABINET, forceReload = true)
                     true
                 }
                 R.id.nav_admin -> {
                     handleAdminTabClick()
-                    true
+                    false
                 }
                 else -> false
             }
         }
     }
 
+    private fun selectBottomNavItemSafely(itemId: Int) {
+        if (binding.bottomNav.selectedItemId == itemId) return
+        if (binding.bottomNav.menu.findItem(itemId) == null) return
+        isProgrammaticNavSelection = true
+        try {
+            binding.bottomNav.selectedItemId = itemId
+        } finally {
+            isProgrammaticNavSelection = false
+        }
+    }
+
     private fun handleAdminTabClick() {
-    if (sessionManager.isAdminConfirmed()) {
-        navigateTo(ROUTE_ADMIN, forceReload = true)
-        return
-    }
-
-    lifecycleScope.launch {
-        val verifiedOnServer = try {
-            withContext(Dispatchers.IO) {
-                val res = ApiClient.get(SessionManager.URL_ADMIN, sessionManager)
-                res.code == 200 &&
-                    !res.rawBody.contains("name=\"password\"", ignoreCase = true) &&
-                    !res.rawBody.contains("Вход в панель", ignoreCase = true)
-            }
-        } catch (_: Exception) {
-            false
-        }
-
-        if (verifiedOnServer) {
-            sessionManager.setAdminConfirmed(true)
+        if (sessionManager.isAdminConfirmed()) {
             navigateTo(ROUTE_ADMIN, forceReload = true)
-        } else {
-            startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
+            return
+        }
+
+        lifecycleScope.launch {
+            val verifiedOnServer = try {
+                withContext(Dispatchers.IO) {
+                    val res = ApiClient.get(SessionManager.URL_ADMIN, sessionManager)
+                    res.code == 200 &&
+                        !res.rawBody.contains("name=\"password\"", ignoreCase = true) &&
+                        !res.rawBody.contains("Вход в панель", ignoreCase = true) &&
+                        (res.rawBody.contains("admin", ignoreCase = true) ||
+                            res.rawBody.contains("Аналитика", ignoreCase = true) ||
+                            res.rawBody.contains("Пользователи", ignoreCase = true) ||
+                            res.rawBody.contains("Сайты", ignoreCase = true))
+                }
+            } catch (_: Exception) {
+                false
+            }
+
+            if (verifiedOnServer) {
+                sessionManager.setAdminConfirmed(true)
+                navigateTo(ROUTE_ADMIN, forceReload = true)
+            } else {
+                startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
+            }
         }
     }
-}
-
 
     private fun setupAnalyticsButton() {
         binding.btnOpenAnalytics.setOnClickListener {
@@ -298,9 +319,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(this, AdminConfirmActivity::class.java))
                 return@setOnClickListener
             }
-            currentRoute = ROUTE_ANALYTICS
-            updateAnalyticsButtonVisibility()
-            loadUrlWithSession(withCacheBust(SessionManager.URL_ANALYTICS), bypassCache = true)
+            navigateTo(ROUTE_ANALYTICS, forceReload = true)
         }
     }
 
@@ -314,9 +333,7 @@ class MainActivity : AppCompatActivity() {
         currentRoute = route
         when (route) {
             ROUTE_HOME -> {
-                if (binding.bottomNav.selectedItemId != R.id.nav_home) {
-                    binding.bottomNav.selectedItemId = R.id.nav_home
-                }
+                selectBottomNavItemSafely(R.id.nav_home)
                 updateAnalyticsButtonVisibility()
                 if (forceReload || binding.webView.url.isNullOrBlank()) {
                     val url = if (bypassCache) withCacheBust(SessionManager.URL_HOME) else SessionManager.URL_HOME
@@ -324,9 +341,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             ROUTE_CABINET -> {
-                if (binding.bottomNav.selectedItemId != R.id.nav_cabinet) {
-                    binding.bottomNav.selectedItemId = R.id.nav_cabinet
-                }
+                selectBottomNavItemSafely(R.id.nav_cabinet)
                 updateAnalyticsButtonVisibility()
                 if (forceReload || binding.webView.url?.contains("/cabinet") != true) {
                     val url = if (bypassCache) withCacheBust(SessionManager.URL_CABINET) else SessionManager.URL_CABINET
@@ -334,9 +349,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             ROUTE_ADMIN -> {
-                if (binding.bottomNav.selectedItemId != R.id.nav_admin) {
-                    binding.bottomNav.selectedItemId = R.id.nav_admin
-                }
+                selectBottomNavItemSafely(R.id.nav_admin)
                 updateAnalyticsButtonVisibility()
                 if (forceReload || binding.webView.url?.contains("/admin") != true) {
                     val url = if (bypassCache) withCacheBust(SessionManager.URL_ADMIN) else SessionManager.URL_ADMIN
@@ -344,9 +357,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             ROUTE_ANALYTICS -> {
-                if (binding.bottomNav.selectedItemId != R.id.nav_admin) {
-                    binding.bottomNav.selectedItemId = R.id.nav_admin
-                }
+                selectBottomNavItemSafely(R.id.nav_admin)
                 updateAnalyticsButtonVisibility()
                 val url = if (bypassCache) withCacheBust(SessionManager.URL_ANALYTICS) else SessionManager.URL_ANALYTICS
                 loadUrlWithSession(url, bypassCache)
@@ -355,6 +366,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadUrlWithSession(targetUrl: String, bypassCache: Boolean = false) {
+        if (targetUrl.isBlank()) return
         if (bypassCache) {
             binding.webView.clearCache(true)
         }
@@ -386,7 +398,7 @@ class MainActivity : AppCompatActivity() {
                 if (binding.webView.canGoBack()) {
                     binding.webView.goBack()
                 } else if (currentRoute != ROUTE_HOME) {
-                    navigateTo(ROUTE_HOME, forceReload = true, bypassCache = true)
+                    navigateTo(ROUTE_HOME, forceReload = false)
                 } else {
                     finish()
                 }
