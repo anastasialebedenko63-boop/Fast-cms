@@ -102,12 +102,13 @@ class AdminConfirmActivity : AppCompatActivity() {
 
                 val adminCheck = ApiClient.get(SessionManager.URL_ADMIN, sessionManager)
                 val looksLikeAdminPanel = adminCheck.code == 200 &&
-                    !adminCheck.rawBody.contains("name="password"", ignoreCase = true) &&
-                    !adminCheck.rawBody.contains("Вход в панель", ignoreCase = true) &&
-                    (adminCheck.rawBody.contains("admin", ignoreCase = true) ||
-                        adminCheck.rawBody.contains("Аналитика", ignoreCase = true) ||
-                        adminCheck.rawBody.contains("Пользователи", ignoreCase = true) ||
-                        adminCheck.rawBody.contains("Сайты", ignoreCase = true))
+                !adminCheck.rawBody.contains("name=\"password\"", ignoreCase = true) &&
+                !adminCheck.rawBody.contains("Вход в панель", ignoreCase = true) &&
+                (adminCheck.rawBody.contains("admin", ignoreCase = true) ||
+                 adminCheck.rawBody.contains("Аналитика", ignoreCase = true) ||
+                 adminCheck.rawBody.contains("Пользователи", ignoreCase = true) ||
+                 adminCheck.rawBody.contains("Сайты", ignoreCase = true))
+
 
                 if (looksLikeAdminPanel || (sessionManager.getUserRole().lowercase() == "admin" && password.isNotBlank())) {
                     sessionManager.saveSession(
