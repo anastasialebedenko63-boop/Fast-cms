@@ -265,26 +265,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleAdminTabClick() {
-        if (sessionManager.isAdminConfirmed()) {
-            navigateTo(ROUTE_ADMIN, forceReload = true, bypassCache = true)
-            return
-        }
+    if (sessionManager.isAdminConfirmed()) {
+        navigateTo(ROUTE_ADMIN, forceReload = true)
+        return
+    }
 
-        lifecycleScope.launch {
-            val verifiedOnServer = withContext(Dispatchers.IO) {
+    lifecycleScope.launch {
+        val verifiedOnServer = try {
+            withContext(Dispatchers.IO) {
                 val res = ApiClient.get(SessionManager.URL_ADMIN, sessionManager)
                 res.code == 200 &&
                     !res.rawBody.contains("name=\"password\"", ignoreCase = true) &&
                     !res.rawBody.contains("Вход в панель", ignoreCase = true)
             }
-            if (verifiedOnServer) {
-                sessionManager.setAdminConfirmed(true)
-                navigateTo(ROUTE_ADMIN, forceReload = true, bypassCache = true)
-            } else {
-                startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
-            }
+        } catch (_: Exception) {
+            false
+        }
+
+        if (verifiedOnServer) {
+            sessionManager.setAdminConfirmed(true)
+            navigateTo(ROUTE_ADMIN, forceReload = true)
+        } else {
+            startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
         }
     }
+}
+
 
     private fun setupAnalyticsButton() {
         binding.btnOpenAnalytics.setOnClickListener {
