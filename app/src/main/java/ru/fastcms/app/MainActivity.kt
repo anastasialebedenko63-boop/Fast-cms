@@ -222,14 +222,25 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun injectSessionBridge(webView: WebView?) {
-        val token = sessionManager.getAuthToken().replace("'", "\\'")
-        val userId = sessionManager.getUserId().replace("'", "\\'")
-        val role = sessionManager.getUserRole().replace("'", "\\'")
-        val js = String.format(
-            "(function() { try { if ('%1$s') { localStorage.setItem('fcms_auth_token', '%1$s'); sessionStorage.setItem('fcms_auth_token', '%1$s'); } if ('%2$s') localStorage.setItem('fcms_user_id', '%2$s'); if ('%3$s') localStorage.setItem('fcms_user_role', '%3$s'); } catch (e) {} })();",
-            token, userId, role
-        )
+        private fun injectSessionBridge(webView: WebView?) {
+        val token = sessionManager.getAuthToken()
+        val userId = sessionManager.getUserId()
+        val role = sessionManager.getUserRole()
+        val js = """
+            (function() {
+                try {
+                    if ('$token'.length > 0) {
+                        localStorage.setItem('fastcms_token', '$token');
+                    }
+                    if ('$userId'.length > 0) {
+                        localStorage.setItem('fastcms_user_id', '$userId');
+                    }
+                    if ('$role'.length > 0) {
+                        localStorage.setItem('fastcms_role', '$role');
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
         webView?.evaluateJavascript(js, null)
     }
 
