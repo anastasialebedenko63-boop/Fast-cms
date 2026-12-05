@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.FastCmsApp" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/fcms_accent</item>
+        <item name="colorSecondary">@color/fcms_cyan</item>
+        <item name="android:windowBackground">@color/fcms_bg_dark</item>
+        <item name="android:statusBarColor">@color/fcms_nav_bg</item>
+        <item name="android:navigationBarColor">@color/fcms_nav_bg</item>
+    </style>
+
+    <style name="Theme.FastCmsApp.Splash" parent="Theme.FastCmsApp">
+        <item name="android:windowBackground">@drawable/bg_splash_welcome</item>
+    </style>
+
+    <style name="Widget.FastCms.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/fcms_indicator</item>
+    </style>
+</resources>

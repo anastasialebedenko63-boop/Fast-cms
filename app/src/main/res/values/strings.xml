@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Fast-cms</string>
+    <string name="splash_welcome_default">Добро пожаловать в Fast-cms</string>
+    <string name="splash_welcome_user">С возвращением, %1$s!</string>
+    <string name="splash_subtitle">Единое мобильное пространство для управления сайтами, кабинетом и администрированием.</string>
+    <string name="splash_continue">Перейти на главную</string>
+
+    <string name="nav_home">Главная</string>
+    <string name="nav_cabinet">Кабинет</string>
+    <string name="nav_admin">Админка</string>
+    <string name="btn_analytics">Аналитика</string>
+    <string name="banner_site_updated">Обнаружены правки на хостинге — страница обновлена</string>
+    <string name="notif_site_updated">На сайте fast-cms.ru появились новые изменения</string>
+
+    <string name="admin_badge">Доступ администратора</string>
+    <string name="admin_confirm_title">Подтверждение прав администратора</string>
+    <string name="admin_confirm_desc">Для входа в раздел администрирования подтвердите учётные данные или код администратора. После подтверждения доступ сохранится.</string>
+    <string name="hint_admin_login">Логин или Email администратора</string>
+    <string name="hint_admin_password">Пароль</string>
+    <string name="hint_admin_pin">Код подтверждения администратора (если настроен)</string>
+    <string name="btn_confirm_admin">Подтвердить и войти</string>
+    <string name="btn_back">Вернуться назад</string>
+    <string name="admin_err_empty_fields">Введите логин, пароль или код администратора для проверки.</string>
+    <string name="admin_err_denied">Доступ администратора не подтверждён. Проверьте данные или права аккаунта.</string>
+    <string name="admin_confirmed_toast">Права администратора подтверждены</string>
+
+    <string name="notif_channel_general">Уведомления Fast-cms</string>
+    <string name="notif_channel_general_desc">Заявки, обновления проектов и события кабинета</string>
+    <string name="notif_channel_admin">Уведомления администратора</string>
+    <string name="notif_channel_admin_desc">Важные системные события и заявки в админ-панели</string>
+</resources>
