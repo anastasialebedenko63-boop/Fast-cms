@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -24,14 +25,22 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionManager: SessionManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
-    private val progressBar: ProgressBar?
-        get() = binding.root.findViewById(R.id.progressBar)
-
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
     ) { uris ->
         fileChooserCallback?.onReceiveValue(uris.toTypedArray())
         fileChooserCallback = null
+    }
+
+    private fun findProgressBar(view: View = binding.root): ProgressBar? {
+        if (view is ProgressBar) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findProgressBar(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -100,12 +109,12 @@ class MainActivity : AppCompatActivity() {
         binding.webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                progressBar?.visibility = View.VISIBLE
+                findProgressBar()?.visibility = View.VISIBLE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                progressBar?.visibility = View.GONE
+                findProgressBar()?.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
                 sessionManager.captureCookiesFromWebView()
                 sessionManager.touchActivity()
@@ -139,9 +148,10 @@ class MainActivity : AppCompatActivity() {
         binding.webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 super.onProgressChanged(view, newProgress)
-                progressBar?.progress = newProgress
+                val bar = findProgressBar() ?: return
+                bar.progress = newProgress
                 if (newProgress >= 100) {
-                    progressBar?.visibility = View.GONE
+                    bar.visibility = View.GONE
                 }
             }
 
