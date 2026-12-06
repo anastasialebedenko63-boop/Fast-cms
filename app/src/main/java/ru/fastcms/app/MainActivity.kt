@@ -12,6 +12,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -22,6 +23,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var sessionManager: SessionManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+
+    private val progressBar: ProgressBar?
+        get() = binding.root.findViewById(R.id.progressBar)
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -96,12 +100,12 @@ class MainActivity : AppCompatActivity() {
         binding.webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                binding.progressBar.visibility = View.VISIBLE
+                progressBar?.visibility = View.VISIBLE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                binding.progressBar.visibility = View.GONE
+                progressBar?.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
                 sessionManager.captureCookiesFromWebView()
                 sessionManager.touchActivity()
@@ -135,9 +139,9 @@ class MainActivity : AppCompatActivity() {
         binding.webView.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 super.onProgressChanged(view, newProgress)
-                binding.progressBar.progress = newProgress
+                progressBar?.progress = newProgress
                 if (newProgress >= 100) {
-                    binding.progressBar.visibility = View.GONE
+                    progressBar?.visibility = View.GONE
                 }
             }
 
