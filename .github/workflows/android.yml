@@ -1,17 +1,13 @@
-name: Android CI & Release 
+name: Build Fast-cms Android APK
 
 on:
   push:
-    branches:
-      - main
-
-permissions:
-  contents: write
+    branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,31 +15,19 @@ jobs:
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.5'
 
-      - name: Make Gradle Wrapper executable
-        run: chmod +x ./gradlew
+      - name: Build Debug APK
+        run: gradle assembleDebug
 
-      - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Upload APK Artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: app-debug
+          name: Fast-cms-App-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: ignore
-
-      - name: Publish APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Debug Build #${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
-          draft: false
-          prerelease: true
