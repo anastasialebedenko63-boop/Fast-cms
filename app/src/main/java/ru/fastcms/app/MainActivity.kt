@@ -18,6 +18,7 @@ import android.widget.ProgressBar
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import ru.fastcms.app.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -44,6 +45,17 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
+    private fun findBottomNav(view: View = binding.root): BottomNavigationView? {
+        if (view is BottomNavigationView) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                val found = findBottomNav(view.getChildAt(i))
+                if (found != null) return found
+            }
+        }
+        return null
+    }
+
     private fun flushCookies() {
         try {
             CookieManager.getInstance().flush()
@@ -63,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
         setupWebView()
         setupSwipeRefresh()
+        setupBottomNavigation()
         setupBackNavigation()
 
         val initialUrl = resolveTargetUrl(intent)
@@ -82,6 +95,26 @@ class MainActivity : AppCompatActivity() {
         sessionManager.captureCookiesFromWebView()
         sessionManager.touchActivity()
         flushCookies()
+    }
+
+    private fun openRoute(route: String) {
+        when (route.trim().lowercase()) {
+            "admin" -> {
+                if (!sessionManager.isAdminConfirmed()) {
+                    startActivity(Intent(this, AdminConfirmActivity::class.java))
+                } else {
+                    binding.webView.loadUrl(SessionManager.URL_ADMIN)
+                }
+            }
+            "cabinet" -> binding.webView.loadUrl(SessionManager.URL_CABINET)
+            "analytics" -> binding.webView.loadUrl(SessionManager.URL_ANALYTICS)
+            "templates" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/templates.php")
+            "ai" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/ai.php")
+            "support" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/support.php")
+            "auth", "login" -> binding.webView.loadUrl(SessionManager.URL_AUTH)
+            ROUTE_HOME -> binding.webView.loadUrl(SessionManager.URL_HOME)
+            else -> binding.webView.loadUrl(SessionManager.URL_HOME)
+        }
     }
 
     private fun resolveTargetUrl(intent: Intent?): String {
@@ -107,6 +140,29 @@ class MainActivity : AppCompatActivity() {
                     SessionManager.URL_HOME
                 }
             }
+        }
+    }
+
+    private fun setupBottomNavigation() {
+        val bottomNav = findBottomNav() ?: return
+        bottomNav.setOnItemSelectedListener { item ->
+            val title = item.title?.toString()?.trim()?.lowercase().orEmpty()
+            val entryName = try {
+                resources.getResourceEntryName(item.itemId).lowercase()
+            } catch (_: Exception) {
+                ""
+            }
+
+            when {
+                entryName.contains("cabinet") || title.contains("кабинет") -> openRoute("cabinet")
+                entryName.contains("template") || title.contains("шаблон") -> openRoute("templates")
+                entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> openRoute("ai")
+                entryName.contains("support") || title.contains("поддерж") -> openRoute("support")
+                entryName.contains("admin") || title.contains("админ") -> openRoute("admin")
+                entryName.contains("home") || title.contains("главн") -> openRoute(ROUTE_HOME)
+                else -> openRoute(ROUTE_HOME)
+            }
+            true
         }
     }
 
