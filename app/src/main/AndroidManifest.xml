@@ -1,28 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
-        android:name=".FastCmsApplication"
         android:allowBackup="true"
-        android:icon="@drawable/ic_app_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_app_launcher"
+        android:label="Fast-cms"
         android:supportsRtl="true"
-        android:theme="@style/Theme.FastCmsApp"
-        android:usesCleartextTraffic="false"
-        tools:targetApi="34">
+        android:theme="@style/Theme.MaterialComponents.DayNight.NoActionBar"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".SplashActivity"
-            android:exported="true"
-            android:theme="@style/Theme.FastCmsApp.Splash">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -32,23 +24,6 @@
         <activity
             android:name=".MainActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".AdminConfirmActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
-        <receiver
-            android:name=".BootCompletedReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
-
+            android:configChanges="orientation|screenSize|keyboardHidden" />
     </application>
-
 </manifest>
