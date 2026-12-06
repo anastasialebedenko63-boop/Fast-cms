@@ -1,176 +1,186 @@
 package ru.fastcms.app
 
-import android.Manifest
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.webkit.*
+import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import com.google.android.material.bottomnavigation.BottomNavigationView
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import ru.fastcms.app.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
-    private lateinit var swipeRefresh: SwipeRefreshLayout
-    private var filePathCallback: ValueCallback<Array<Uri>>? = null
-    private val baseUrl = "https://fast-cms.ru"
-    private val pollHandler = Handler(Looper.getMainLooper())
-    private var lastNotifiedTotal = 0
+    private lateinit var binding: ActivityMainBinding
+    private lateinit var sessionManager: SessionManager
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
 
     private val fileChooserLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-        filePathCallback?.onReceiveValue(uris)
-        filePathCallback = null
+        ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        fileChooserCallback?.onReceiveValue(uris.toTypedArray())
+        fileChooserCallback = null
     }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
 
-        createNotificationChannel()
-        requestNotificationPermission()
+        sessionManager = SessionManager(this)
+        sessionManager.syncCookiesToWebView()
 
-        webView = findViewById(R.id.webView)
-        swipeRefresh = findViewById(R.id.swipeRefresh)
-        val bottomNav = findViewById<BottomNavigationView>(R.id.bottomNav)
+        setupWebView()
+        setupSwipeRefresh()
+        setupBackNavigation()
 
-        webView.settings.apply {
+        val initialUrl = resolveTargetUrl(intent)
+        binding.webView.loadUrl(initialUrl)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sessionManager.syncCookiesToWebView()
+        binding.webView.loadUrl(resolveTargetUrl(intent))
+    }
+
+    private fun resolveTargetUrl(intent: Intent?): String {
+        val route = intent?.getStringExtra(EXTRA_INITIAL_ROUTE)?.trim()?.lowercase().orEmpty()
+        return when (route) {
+            "admin" -> {
+                if (!sessionManager.isAdminConfirmed()) {
+                    startActivity(Intent(this, AdminConfirmActivity::class.java))
+                    SessionManager.URL_CABINET
+                } else {
+                    SessionManager.URL_ADMIN
+                }
+            }
+            "cabinet" -> SessionManager.URL_CABINET
+            "analytics" -> SessionManager.URL_ANALYTICS
+            "auth", "login" -> SessionManager.URL_AUTH
+            ROUTE_HOME -> SessionManager.URL_HOME
+            else -> {
+                val dataUri = intent?.data
+                if (dataUri != null && !dataUri.toString().isNullOrBlank()) {
+                    dataUri.toString()
+                } else {
+                    SessionManager.URL_HOME
+                }
+            }
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setupWebView() {
+        binding.webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
             allowFileAccess = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
+            allowContentAccess = true
+            mediaPlaybackRequiresUserGesture = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = "$userAgentString FastCmsAndroidApp/1.0"
         }
 
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        binding.webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                binding.progressBar.visibility = View.VISIBLE
+            }
 
-        webView.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                swipeRefresh.isRefreshing = false
+                super.onPageFinished(view, url)
+                binding.progressBar.visibility = View.GONE
+                binding.swipeRefresh.isRefreshing = false
+                sessionManager.captureCookiesFromWebView()
+                sessionManager.touchActivity()
+            }
+
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val targetUri = request?.url ?: return false
+                val targetUrl = targetUri.toString()
+                val host = targetUri.host?.lowercase().orEmpty()
+
+                if (host.endsWith("fast-cms.ru")) {
+                    if (targetUri.path?.startsWith("/admin") == true && !sessionManager.isAdminConfirmed()) {
+                        startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
+                        return true
+                    }
+                    return false
+                }
+
+                return try {
+                    startActivity(Intent(Intent.ACTION_VIEW, targetUri))
+                    true
+                } catch (_: Exception) {
+                    targetUrl.isEmpty()
+                }
             }
         }
 
-        // Поддержка загрузки фото в редакторе сайтов
-        webView.webChromeClient = object : WebChromeClient() {
+        binding.webView.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                super.onProgressChanged(view, newProgress)
+                binding.progressBar.progress = newProgress
+                if (newProgress >= 100) {
+                    binding.progressBar.visibility = View.GONE
+                }
+            }
+
             override fun onShowFileChooser(
                 webView: WebView?,
                 filePathCallback: ValueCallback<Array<Uri>>?,
                 fileChooserParams: FileChooserParams?
             ): Boolean {
-                this@MainActivity.filePathCallback?.onReceiveValue(null)
-                this@MainActivity.filePathCallback = filePathCallback
-                val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                    type = "*/*"
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                return try {
+                    fileChooserLauncher.launch("*/*")
+                    true
+                } catch (_: Exception) {
+                    fileChooserCallback = null
+                    false
                 }
-                fileChooserLauncher.launch(intent)
-                return true
             }
         }
-
-        swipeRefresh.setOnRefreshListener { webView.reload() }
-
-        bottomNav.setOnItemSelectedListener { item ->
-            val targetUrl = when (item.itemId) {
-                R.id.nav_cabinet -> "$baseUrl/cabinet/"
-                R.id.nav_templates -> "$baseUrl/templates.php"
-                R.id.nav_ai -> "$baseUrl/cabinet/ai.php"
-                R.id.nav_support -> "$baseUrl/cabinet/support.php"
-                R.id.nav_admin -> "$baseUrl/admin/"
-                else -> "$baseUrl/cabinet/"
-            }
-            webView.loadUrl(targetUrl)
-            true
-        }
-
-        webView.loadUrl("$baseUrl/cabinet/")
-        startNotificationPolling()
     }
 
-    private fun startNotificationPolling() {
-        val runnable = object : Runnable {
-            override fun run() {
-                checkServerNotifications()
-                pollHandler.postDelayed(this, 60_000) // Проверка раз в минуту
-            }
+    private fun setupSwipeRefresh() {
+        binding.swipeRefresh.setOnRefreshListener {
+            binding.webView.reload()
         }
-        pollHandler.postDelayed(runnable, 10_000)
     }
 
-    private fun checkServerNotifications() {
-        val cookie = CookieManager.getInstance().getCookie(baseUrl) ?: return
-        Thread {
-            try {
-                val conn = URL("$baseUrl/api/app_notifications.php").openConnection() as HttpURLConnection
-                conn.setRequestProperty("Cookie", cookie)
-                conn.connectTimeout = 5000
-                conn.readTimeout = 5000
-                if (conn.responseCode == 200) {
-                    val text = conn.inputStream.bufferedReader().readText()
-                    val json = JSONObject(text)
-                    val total = json.optInt("unread_user", 0) + json.optInt("unread_admin", 0)
-                    if (total > lastNotifiedTotal) {
-                        lastNotifiedTotal = total
-                        showNotification("Fast-cms: Новые сообщения", "У вас $total непрочитанных обращений или ответов.")
-                    } else if (total == 0) {
-                        lastNotifiedTotal = 0
-                    }
+    private fun setupBackNavigation() {
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.webView.canGoBack()) {
+                    binding.webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
                 }
-            } catch (_: Exception) {}
-        }.start()
+            }
+        })
     }
 
-    private fun showNotification(title: String, message: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
-
-        val notif = NotificationCompat.Builder(this, "fastcms_alerts")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-
-        NotificationManagerCompat.from(this).notify(1001, notif)
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel("fastcms_alerts", "Уведомления Fast-cms", NotificationManager.IMPORTANCE_HIGH)
-            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-        }
-    }
-
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
-        }
-    }
-
-    override fun onBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else super.onBackPressed()
+    companion object {
+        const val EXTRA_INITIAL_ROUTE = "extra_initial_route"
+        const val EXTRA_FROM_NOTIFICATION = "extra_from_notification"
+        const val ROUTE_HOME = "home"
     }
 }
