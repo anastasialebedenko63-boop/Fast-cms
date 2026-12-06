@@ -15,6 +15,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -63,6 +64,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showLoadingInstant() {
+        findProgressBar()?.apply {
+            progress = 15
+            visibility = View.VISIBLE
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         val initialUrl = resolveTargetUrl(intent)
+        showLoadingInstant()
         binding.webView.loadUrl(initialUrl)
     }
 
@@ -87,6 +96,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
+        showLoadingInstant()
         binding.webView.loadUrl(resolveTargetUrl(intent))
     }
 
@@ -97,23 +107,65 @@ class MainActivity : AppCompatActivity() {
         flushCookies()
     }
 
+    private fun openAdminSafely() {
+        try {
+            if (!sessionManager.isAdminConfirmed()) {
+                startActivity(Intent(this, AdminConfirmActivity::class.java))
+            } else {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_ADMIN)
+            }
+        } catch (e: Exception) {
+            Toast.makeText(
+                this,
+                "Ошибка открытия админки: ${e.localizedMessage ?: "неизвестная ошибка"}",
+                Toast.LENGTH_SHORT
+            ).show()
+            showLoadingInstant()
+            binding.webView.loadUrl(SessionManager.URL_ADMIN)
+        }
+    }
+
     private fun openRoute(route: String) {
         when (route.trim().lowercase()) {
-            "admin" -> {
-                if (!sessionManager.isAdminConfirmed()) {
-                    startActivity(Intent(this, AdminConfirmActivity::class.java))
-                } else {
-                    binding.webView.loadUrl(SessionManager.URL_ADMIN)
-                }
+            "admin" -> openAdminSafely()
+            "cabinet" -> {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_CABINET)
             }
-            "cabinet" -> binding.webView.loadUrl(SessionManager.URL_CABINET)
-            "analytics" -> binding.webView.loadUrl(SessionManager.URL_ANALYTICS)
-            "templates" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/templates.php")
-            "ai" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/ai.php")
-            "support" -> binding.webView.loadUrl("${SessionManager.BASE_URL}/support.php")
-            "auth", "login" -> binding.webView.loadUrl(SessionManager.URL_AUTH)
-            ROUTE_HOME -> binding.webView.loadUrl(SessionManager.URL_HOME)
-            else -> binding.webView.loadUrl(SessionManager.URL_HOME)
+            "analytics" -> {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_ANALYTICS)
+            }
+            "templates" -> {
+                showLoadingInstant()
+                binding.webView.loadUrl("${SessionManager.BASE_URL}/templates.php")
+            }
+            "ai" -> {
+                showLoadingInstant()
+                binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/ai.php")
+            }
+            "support" -> {
+                showLoadingInstant()
+                val supportUrl = if (sessionManager.isAdminConfirmed()) {
+                    "${SessionManager.BASE_URL}/admin/support.php"
+                } else {
+                    "${SessionManager.BASE_URL}/cabinet/support.php"
+                }
+                binding.webView.loadUrl(supportUrl)
+            }
+            "auth", "login" -> {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_AUTH)
+            }
+            ROUTE_HOME -> {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_HOME)
+            }
+            else -> {
+                showLoadingInstant()
+                binding.webView.loadUrl(SessionManager.URL_HOME)
+            }
         }
     }
 
@@ -122,7 +174,10 @@ class MainActivity : AppCompatActivity() {
         return when (route) {
             "admin" -> {
                 if (!sessionManager.isAdminConfirmed()) {
-                    startActivity(Intent(this, AdminConfirmActivity::class.java))
+                    try {
+                        startActivity(Intent(this, AdminConfirmActivity::class.java))
+                    } catch (_: Exception) {
+                    }
                     SessionManager.URL_CABINET
                 } else {
                     SessionManager.URL_ADMIN
@@ -176,6 +231,7 @@ class MainActivity : AppCompatActivity() {
             allowContentAccess = true
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            cacheMode = WebSettings.LOAD_DEFAULT
             userAgentString = "$userAgentString FastCmsAndroidApp/1.0"
         }
 
@@ -204,7 +260,11 @@ class MainActivity : AppCompatActivity() {
 
                 if (host.endsWith("fast-cms.ru")) {
                     if (targetUri.path?.startsWith("/admin") == true && !sessionManager.isAdminConfirmed()) {
-                        startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
+                        try {
+                            startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
+                        } catch (_: Exception) {
+                            return false
+                        }
                         return true
                     }
                     return false
