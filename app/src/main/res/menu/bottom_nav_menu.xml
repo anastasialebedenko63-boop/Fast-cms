@@ -1,15 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:id="@+id/nav_home"
-        android:icon="@android:drawable/ic_menu_compass"
-        android:title="@string/nav_home" />
-    <item
-        android:id="@+id/nav_cabinet"
-        android:icon="@android:drawable/ic_menu_my_calendar"
-        android:title="@string/nav_cabinet" />
-    <item
-        android:id="@+id/nav_admin"
-        android:icon="@android:drawable/ic_menu_manage"
-        android:title="@string/nav_admin" />
+    <item android:id="@+id/nav_cabinet" android:title="Кабинет" android:icon="@android:drawable/ic_menu_myplaces" />
+    <item android:id="@+id/nav_templates" android:title="Шаблоны" android:icon="@android:drawable/ic_menu_gallery" />
+    <item android:id="@+id/nav_ai" android:title="ИИ" android:icon="@android:drawable/ic_menu_edit" />
+    <item android:id="@+id/nav_support" android:title="Поддержка" android:icon="@android:drawable/ic_dialog_email" />
+    <item android:id="@+id/nav_admin" android:title="Админка" android:icon="@android:drawable/ic_menu_manage" />
 </menu>
