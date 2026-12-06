@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "FastCmsApp"
-include(":app")
+rootProject.name = "FastCMS"
+include ':app'
