@@ -1,90 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/bg_splash_welcome"
-    android:padding="24dp">
+    android:layout_height="match_parent">
 
-    <View
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:background="@drawable/bg_splash_scrim"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent" />
+    <ru.fastcms.app.DynamicBgView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
     <LinearLayout
-        android:id="@+id/splashContentCard"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:background="@drawable/bg_glass_card"
-        android:gravity="center_horizontal"
+        android:layout_gravity="center"
+        android:gravity="center"
         android:orientation="vertical"
-        android:padding="28dp"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
-        app:layout_constraintVertical_bias="0.52">
+        android:padding="24dp">
 
         <TextView
-            android:id="@+id/tvWelcomeBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_badge"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="6dp"
-            android:text="@string/app_name"
-            android:textColor="@color/fcms_cyan"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:text="Fast-cms"
+            android:textColor="#FFFFFF"
+            android:textSize="36sp"
+            android:textStyle="bold"
+            android:letterSpacing="0.03" />
 
         <TextView
-            android:id="@+id/tvWelcomeTitle"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:gravity="center"
-            android:text="@string/splash_welcome_default"
-            android:textColor="@color/fcms_text_primary"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tvWelcomeSubtitle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:gravity="center"
-            android:lineSpacingMultiplier="1.3"
-            android:text="@string/splash_subtitle"
-            android:textColor="@color/fcms_text_muted"
-            android:textSize="15sp" />
+            android:layout_marginTop="8dp"
+            android:text="Конструктор сайтов, ИИ и управление"
+            android:textColor="#94A3B8"
+            android:textSize="14sp" />
 
         <ProgressBar
-            android:id="@+id/splashProgress"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="180dp"
-            android:layout_height="6dp"
-            android:layout_marginTop="22dp"
-            android:indeterminate="true"
-            android:indeterminateTint="@color/fcms_accent" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnContinueNow"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:paddingHorizontal="24dp"
-            android:paddingVertical="10dp"
-            android:text="@string/splash_continue"
-            android:textAllCaps="false"
-            android:textColor="@color/fcms_text_primary"
-            app:backgroundTint="@color/fcms_accent"
-            app:cornerRadius="12dp" />
-
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginTop="28dp"
+            android:indeterminateTint="#38BDF8" />
     </LinearLayout>
-
-</androidx.constraintlayout.widget.ConstraintLayout>
+</FrameLayout>
