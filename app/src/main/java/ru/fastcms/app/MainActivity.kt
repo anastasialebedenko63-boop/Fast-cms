@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -43,6 +44,13 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
+    private fun flushCookies() {
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +58,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         sessionManager = SessionManager(this)
+        sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
 
         setupWebView()
@@ -63,8 +72,16 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
         binding.webView.loadUrl(resolveTargetUrl(intent))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        sessionManager.captureCookiesFromWebView()
+        sessionManager.touchActivity()
+        flushCookies()
     }
 
     private fun resolveTargetUrl(intent: Intent?): String {
@@ -118,6 +135,7 @@ class MainActivity : AppCompatActivity() {
                 binding.swipeRefresh.isRefreshing = false
                 sessionManager.captureCookiesFromWebView()
                 sessionManager.touchActivity()
+                flushCookies()
             }
 
             override fun shouldOverrideUrlLoading(
