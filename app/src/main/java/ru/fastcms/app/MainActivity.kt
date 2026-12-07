@@ -1,6 +1,7 @@
 package ru.fastcms.app
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -31,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionManager: SessionManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var isLoggingOut = false
+    private var activeNavItemId: Int = 0
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -129,6 +131,30 @@ class MainActivity : AppCompatActivity() {
         binding.webView.clearCache(true)
         binding.webView.clearHistory()
         binding.webView.loadUrl("${SessionManager.BASE_URL}/logout.php")
+    }
+
+    private fun showLogoutConfirmDialog(previousItemId: Int) {
+        val bottomNav = findBottomNav()
+        AlertDialog.Builder(this)
+            .setTitle("Выход из аккаунта")
+            .setMessage("Вы точно хотите выйти из аккаунта?")
+            .setCancelable(true)
+            .setPositiveButton("Выйти") { dialog, _ ->
+                dialog.dismiss()
+                performLogout()
+            }
+            .setNegativeButton("Остаться") { dialog, _ ->
+                dialog.dismiss()
+                if (previousItemId != 0) {
+                    bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
+                }
+            }
+            .setOnCancelListener {
+                if (previousItemId != 0) {
+                    bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
+                }
+            }
+            .show()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -234,6 +260,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNavigation() {
         val bottomNav = findBottomNav() ?: return
+        activeNavItemId = bottomNav.selectedItemId
         bottomNav.setOnItemSelectedListener { item ->
             val title = item.title?.toString()?.trim()?.lowercase().orEmpty()
             val entryName = try {
@@ -242,36 +269,21 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
 
-            when {
-                entryName.contains("logout") || entryName.contains("exit") || title.contains("выйт") -> {
-                    performLogout()
-                    true
-                }
-                entryName.contains("cabinet") || title.contains("кабинет") -> {
-                    openRoute("cabinet")
-                    true
-                }
-                entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> {
-                    openRoute("ai")
-                    true
-                }
-                entryName.contains("support") || title.contains("поддерж") -> {
-                    openRoute("support")
-                    true
-                }
-                entryName.contains("admin") || title.contains("админ") -> {
-                    openRoute("admin")
-                    true
-                }
-                entryName.contains("home") || title.contains("главн") -> {
-                    openRoute(ROUTE_HOME)
-                    true
-                }
-                else -> {
-                    openRoute(ROUTE_HOME)
-                    true
-                }
+            if (entryName.contains("logout") || entryName.contains("exit") || title.contains("выйт")) {
+                showLogoutConfirmDialog(activeNavItemId)
+                return@setOnItemSelectedListener true
             }
+
+            activeNavItemId = item.itemId
+            when {
+                entryName.contains("cabinet") || title.contains("кабинет") -> openRoute("cabinet")
+                entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> openRoute("ai")
+                entryName.contains("support") || title.contains("поддерж") -> openRoute("support")
+                entryName.contains("admin") || title.contains("админ") -> openRoute("admin")
+                entryName.contains("home") || title.contains("главн") -> openRoute(ROUTE_HOME)
+                else -> openRoute(ROUTE_HOME)
+            }
+            true
         }
     }
 
