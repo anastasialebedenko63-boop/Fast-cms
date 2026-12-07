@@ -1,13 +1,16 @@
 package ru.fastcms.app
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -15,6 +18,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -67,6 +71,15 @@ class MainActivity : AppCompatActivity() {
         findProgressBar()?.apply {
             progress = 15
             visibility = View.VISIBLE
+        }
+    }
+
+    private fun updateSwipeRefreshState(url: String?) {
+        val current = url?.lowercase().orEmpty()
+        val disablePullToRefresh = current.contains("code_editor") || current.contains("theme_builder")
+        binding.swipeRefresh.isEnabled = !disablePullToRefresh
+        if (disablePullToRefresh) {
+            binding.swipeRefresh.isRefreshing = false
         }
     }
 
@@ -237,16 +250,53 @@ class MainActivity : AppCompatActivity() {
             cacheMode = WebSettings.LOAD_DEFAULT
         }
 
+        binding.webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            try {
+                val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                    .ifBlank { "file_${System.currentTimeMillis()}" }
+                val cookies = CookieManager.getInstance().getCookie(url)
+                    ?: sessionManager.getCookiesHeader()
+
+                val request = DownloadManager.Request(Uri.parse(url)).apply {
+                    if (!mimeType.isNullOrBlank()) {
+                        setMimeType(mimeType)
+                    }
+                    if (!cookies.isNullOrBlank()) {
+                        addRequestHeader("Cookie", cookies)
+                    }
+                    if (!userAgent.isNullOrBlank()) {
+                        addRequestHeader("User-Agent", userAgent)
+                    }
+                    setTitle(fileName)
+                    setDescription("Загрузка файла...")
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                }
+
+                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                dm.enqueue(request)
+                Toast.makeText(this, "Скачивание: $fileName", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Не удалось скачать файл", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         binding.webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 findProgressBar()?.visibility = View.VISIBLE
+                updateSwipeRefreshState(url)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 findProgressBar()?.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
+                updateSwipeRefreshState(url)
                 hideSiteNavigationInWebView(view)
                 sessionManager.captureCookiesFromWebView()
                 sessionManager.touchActivity()
@@ -303,6 +353,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupSwipeRefresh() {
+        binding.swipeRefresh.setOnChildScrollUpCallback { _, _ ->
+            binding.webView.scrollY > 0
+        }
         binding.swipeRefresh.setOnRefreshListener {
             binding.webView.reload()
         }
