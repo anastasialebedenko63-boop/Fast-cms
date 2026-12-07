@@ -6,9 +6,15 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -19,12 +25,17 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import org.json.JSONObject
+import org.json.JSONTokener
 import ru.fastcms.app.databinding.ActivityMainBinding
 
 class MainActivity : AppCompatActivity() {
@@ -35,7 +46,17 @@ class MainActivity : AppCompatActivity() {
     private var isLoggingOut = false
     private var isUserAuthorized = false
     private var isAdminUser = false
+    private var savedGreetingName = ""
+    private var wasOnAuthPage = false
+    private var pendingWelcomeAfterAuth = false
     private var activeNavItemId: Int = 0
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var hideWelcomeRunnable: Runnable? = null
+    private var welcomeOverlay: FrameLayout? = null
+    private var welcomeBadgeView: TextView? = null
+    private var welcomeTitleView: TextView? = null
+    private var welcomeSubView: TextView? = null
 
     private val authPrefs by lazy {
         getSharedPreferences("fcms_auth_state", Context.MODE_PRIVATE)
@@ -47,6 +68,8 @@ class MainActivity : AppCompatActivity() {
         fileChooserCallback?.onReceiveValue(uris.toTypedArray())
         fileChooserCallback = null
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun findProgressBar(view: View = binding.root): ProgressBar? {
         if (view is ProgressBar) return view
@@ -77,12 +100,205 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setAuthState(authorized: Boolean, isAdmin: Boolean) {
+    private fun ensureWelcomeOverlay() {
+        if (welcomeOverlay != null) return
+        val contentRoot = findViewById<FrameLayout>(android.R.id.content) ?: return
+
+        val overlay = FrameLayout(this).apply {
+            visibility = View.GONE
+            elevation = 100f
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.parseColor("#060913"),
+                    Color.parseColor("#0D152B"),
+                    Color.parseColor("#060913")
+                )
+            )
+        }
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(26), dp(30), dp(26), dp(30))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.parseColor("#111933"))
+                setStroke(dp(1), Color.parseColor("#384B82"))
+            }
+        }
+
+        val brandRow = TextView(this).apply {
+            text = "FAST-CMS"
+            textSize = 12f
+            letterSpacing = 0.16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#67E8F9"))
+            gravity = Gravity.CENTER
+        }
+
+        val badge = TextView(this).apply {
+            text = "ЛИЧНЫЙ КАБИНЕТ"
+            textSize = 11f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(5), dp(14), dp(5))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#06B6D4"))
+            ).apply {
+                cornerRadius = dp(999).toFloat()
+            }
+        }
+
+        val title = TextView(this).apply {
+            text = "Добро пожаловать!"
+            textSize = 22f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#F8FAFC"))
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(4).toFloat(), 1f)
+        }
+
+        val subtitle = TextView(this).apply {
+            text = "Подготавливаем рабочее пространство..."
+            textSize = 14f
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+        }
+
+        val spinner = ProgressBar(this).apply {
+            isIndeterminate = true
+        }
+
+        card.addView(brandRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(12) })
+
+        card.addView(badge, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(18) })
+
+        card.addView(title, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(10) })
+
+        card.addView(subtitle, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(20) })
+
+        card.addView(spinner, LinearLayout.LayoutParams(dp(30), dp(30)))
+
+        val cardParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.CENTER
+        ).apply {
+            leftMargin = dp(22)
+            rightMargin = dp(22)
+        }
+
+        overlay.addView(card, cardParams)
+        contentRoot.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        welcomeOverlay = overlay
+        welcomeBadgeView = badge
+        welcomeTitleView = title
+        welcomeSubView = subtitle
+    }
+
+    private fun updateWelcomeContent(name: String, isAdmin: Boolean) {
+        val cleanName = name.trim()
+        welcomeBadgeView?.apply {
+            text = if (isAdmin) "👑 АДМИНИСТРАТОР" else "✨ ЛИЧНЫЙ КАБИНЕТ"
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                if (isAdmin) {
+                    intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#EC4899"))
+                } else {
+                    intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#06B6D4"))
+                }
+            ).apply {
+                cornerRadius = dp(999).toFloat()
+            }
+        }
+
+        welcomeTitleView?.text = when {
+            cleanName.isNotEmpty() -> "Добро пожаловать,\n$cleanName!"
+            isAdmin -> "Добро пожаловать,\nАдминистратор!"
+            else -> "Добро пожаловать!"
+        }
+
+        welcomeSubView?.text = if (isAdmin) {
+            "Открываем панель управления платформой Fast-cms..."
+        } else {
+            "Рады видеть вас в личном кабинете Fast-cms..."
+        }
+    }
+
+    private fun showWelcomeOverlay(name: String, isAdmin: Boolean) {
+        ensureWelcomeOverlay()
+        hideWelcomeRunnable?.let { mainHandler.removeCallbacks(it) }
+        updateWelcomeContent(name, isAdmin)
+
+        welcomeOverlay?.apply {
+            animate().cancel()
+            alpha = 1f
+            visibility = View.VISIBLE
+        }
+
+        // Страховочное скрытие, если страница долго отвечает
+        val safetyRunnable = Runnable { hideWelcomeOverlaySmoothly() }
+        hideWelcomeRunnable = safetyRunnable
+        mainHandler.postDelayed(safetyRunnable, 4500L)
+    }
+
+    private fun scheduleHideWelcomeOverlay(delayMs: Long = 1500L) {
+        hideWelcomeRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable { hideWelcomeOverlaySmoothly() }
+        hideWelcomeRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
+
+    private fun hideWelcomeOverlaySmoothly() {
+        val overlay = welcomeOverlay ?: return
+        if (overlay.visibility != View.VISIBLE) return
+        overlay.animate()
+            .alpha(0f)
+            .setDuration(350L)
+            .withEndAction {
+                overlay.visibility = View.GONE
+                overlay.alpha = 1f
+            }
+            .start()
+    }
+
+    private fun setAuthState(authorized: Boolean, isAdmin: Boolean, greetingName: String? = null) {
         isUserAuthorized = authorized
         isAdminUser = authorized && isAdmin
+        if (!authorized) {
+            savedGreetingName = ""
+        } else if (!greetingName.isNullOrBlank()) {
+            savedGreetingName = greetingName.trim()
+        }
+
         authPrefs.edit()
             .putBoolean("is_authorized", isUserAuthorized)
             .putBoolean("is_admin", isAdminUser)
+            .putString("greeting_name", savedGreetingName)
             .apply()
         updateNavigationMenuState()
     }
@@ -101,12 +317,10 @@ class MainActivity : AppCompatActivity() {
             }
             val titleLower = item.title?.toString()?.lowercase().orEmpty()
 
-            // Вкладка «Админка» видна только после входа под аккаунтом администратора
             if (entryName.contains("admin") || titleLower.contains("админ")) {
                 item.isVisible = isUserAuthorized && isAdminUser
             }
 
-            // Переключение «Выйти» / «Вход / Регистрация»
             if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
                 titleLower.contains("выйт") || titleLower.contains("вход") ||
                 titleLower.contains("войт") || titleLower.contains("регистр")
@@ -131,12 +345,8 @@ class MainActivity : AppCompatActivity() {
             currentUrl.contains("logged_out=1") ||
             currentUrl.contains("account_deleted=1")
         ) {
+            wasOnAuthPage = true
             setAuthState(authorized = false, isAdmin = false)
-            return
-        }
-
-        if (currentUrl.contains("/admin/")) {
-            setAuthState(authorized = true, isAdmin = true)
             return
         }
 
@@ -144,36 +354,64 @@ class MainActivity : AppCompatActivity() {
         val checkJs = """
             (function() {
                 var body = document.body;
-                if (!body) return 'unknown';
+                if (!body) return JSON.stringify({ role: 'unknown', name: '' });
                 var attrAdmin = body.getAttribute('data-is-admin');
+                var attrName = body.getAttribute('data-greeting-name') || '';
                 var html = body.innerHTML || '';
                 var hasLogout = html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1;
                 var hasAdminLink = html.indexOf('admin_entry.php') !== -1 || html.indexOf('/admin/') !== -1;
                 var hasLoginLink = html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1;
 
-                if (attrAdmin === '1') return 'admin';
-                if (attrAdmin === '0') return 'user';
-                if (hasAdminLink) return 'admin';
-                if (hasLogout) return 'user';
-                if (hasLoginLink) return 'guest';
-                return 'unknown';
+                var role = 'unknown';
+                if (attrAdmin === '1') role = 'admin';
+                else if (attrAdmin === '0') role = 'user';
+                else if (hasAdminLink) role = 'admin';
+                else if (hasLogout) role = 'user';
+                else if (hasLoginLink) role = 'guest';
+
+                return JSON.stringify({ role: role, name: attrName });
             })();
         """.trimIndent()
 
         try {
             webView.evaluateJavascript(checkJs) { rawResult ->
-                when (rawResult?.trim('"')) {
-                    "admin" -> setAuthState(authorized = true, isAdmin = true)
-                    "user" -> setAuthState(authorized = true, isAdmin = false)
+                var role = "unknown"
+                var parsedName = ""
+                try {
+                    val unwrapped = JSONTokener(rawResult ?: "").nextValue()?.toString().orEmpty()
+                    if (unwrapped.startsWith("{")) {
+                        val obj = JSONObject(unwrapped)
+                        role = obj.optString("role", "unknown")
+                        parsedName = obj.optString("name", "").trim()
+                    }
+                } catch (_: Exception) {
+                }
+
+                when (role) {
+                    "admin" -> setAuthState(authorized = true, isAdmin = true, greetingName = parsedName)
+                    "user" -> setAuthState(authorized = true, isAdmin = false, greetingName = parsedName)
                     "guest" -> setAuthState(authorized = false, isAdmin = false)
                     else -> {
-                        if (currentUrl.contains("/cabinet/")) {
-                            setAuthState(authorized = true, isAdmin = isAdminUser)
+                        if (currentUrl.contains("/admin/")) {
+                            setAuthState(authorized = true, isAdmin = true, greetingName = parsedName)
+                        } else if (currentUrl.contains("/cabinet/")) {
+                            setAuthState(authorized = true, isAdmin = isAdminUser, greetingName = parsedName)
                         }
                     }
                 }
+
+                if (pendingWelcomeAfterAuth || welcomeOverlay?.visibility == View.VISIBLE) {
+                    val displayName = parsedName.ifEmpty { savedGreetingName }
+                    updateWelcomeContent(displayName, isAdminUser)
+                    scheduleHideWelcomeOverlay(1500L)
+                    pendingWelcomeAfterAuth = false
+                }
             }
         } catch (_: Exception) {
+            if (pendingWelcomeAfterAuth) {
+                scheduleHideWelcomeOverlay(1200L)
+                pendingWelcomeAfterAuth = false
+            }
         }
     }
 
@@ -201,6 +439,9 @@ class MainActivity : AppCompatActivity() {
                 var style = document.createElement('style');
                 style.id = 'fcms-app-clean-css';
                 style.textContent = `
+                    html, body {
+                        background-color: #060913 !important;
+                    }
                     .fcms-sidebar-trigger,
                     .fcms-drawer,
                     header,
@@ -225,6 +466,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun performLogout() {
         isLoggingOut = true
+        wasOnAuthPage = false
+        pendingWelcomeAfterAuth = false
         activeNavItemId = 0
         sessionManager.clearSession()
         setAuthState(authorized = false, isAdmin = false)
@@ -272,8 +515,14 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        val darkBg = Color.parseColor("#060913")
+        window.decorView.setBackgroundColor(darkBg)
+        binding.root.setBackgroundColor(darkBg)
+        binding.webView.setBackgroundColor(darkBg)
+
         isUserAuthorized = authPrefs.getBoolean("is_authorized", false)
         isAdminUser = isUserAuthorized && authPrefs.getBoolean("is_admin", false)
+        savedGreetingName = authPrefs.getString("greeting_name", "").orEmpty()
 
         sessionManager = SessionManager(this)
         sessionManager.captureCookiesFromWebView()
@@ -415,6 +664,7 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
+        binding.webView.setBackgroundColor(Color.parseColor("#060913"))
         binding.webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -466,6 +716,16 @@ class MainActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 findProgressBar()?.visibility = View.VISIBLE
                 updateSwipeRefreshState(url)
+
+                val currentUrl = url?.lowercase().orEmpty()
+                if (currentUrl.contains("/auth.php") || currentUrl.contains("/register.php")) {
+                    wasOnAuthPage = true
+                } else if (wasOnAuthPage && (currentUrl.contains("/cabinet") || currentUrl.contains("/admin"))) {
+                    wasOnAuthPage = false
+                    pendingWelcomeAfterAuth = true
+                    val targetIsAdmin = currentUrl.contains("/admin") || isAdminUser
+                    showWelcomeOverlay(savedGreetingName, targetIsAdmin)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
