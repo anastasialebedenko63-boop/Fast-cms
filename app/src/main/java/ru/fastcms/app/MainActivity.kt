@@ -63,10 +63,26 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val fileChooserLauncher = registerForActivityResult(
-        ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        fileChooserCallback?.onReceiveValue(uris.toTypedArray())
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = fileChooserCallback
         fileChooserCallback = null
+        if (callback == null) return@registerForActivityResult
+
+        if (result.resultCode == RESULT_OK) {
+            val data = result.data
+            val uris = when {
+                data?.clipData != null -> {
+                    val count = data.clipData!!.itemCount
+                    Array(count) { i -> data.clipData!!.getItemAt(i).uri }
+                }
+                data?.data != null -> arrayOf(data.data!!)
+                else -> null
+            }
+            callback.onReceiveValue(uris)
+        } else {
+            callback.onReceiveValue(null)
+        }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -792,10 +808,20 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
+
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    if (fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    }
+                }
+
                 return try {
-                    fileChooserLauncher.launch("*/*")
+                    fileChooserLauncher.launch(intent)
                     true
                 } catch (_: Exception) {
+                    fileChooserCallback?.onReceiveValue(null)
                     fileChooserCallback = null
                     false
                 }
