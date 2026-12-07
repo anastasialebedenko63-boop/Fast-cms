@@ -47,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private var isUserAuthorized = false
     private var isAdminUser = false
     private var savedGreetingName = ""
+    private var savedEditorUrl = ""
     private var wasOnAuthPage = false
     private var pendingWelcomeAfterAuth = false
     private var activeNavItemId: Int = 0
@@ -301,19 +302,31 @@ class MainActivity : AppCompatActivity() {
             .start()
     }
 
-    private fun setAuthState(authorized: Boolean, isAdmin: Boolean, greetingName: String? = null) {
+    private fun setAuthState(
+        authorized: Boolean,
+        isAdmin: Boolean,
+        greetingName: String? = null,
+        editorUrl: String? = null
+    ) {
         isUserAuthorized = authorized
         isAdminUser = authorized && isAdmin
         if (!authorized) {
             savedGreetingName = ""
-        } else if (!greetingName.isNullOrBlank()) {
-            savedGreetingName = greetingName.trim()
+            savedEditorUrl = ""
+        } else {
+            if (!greetingName.isNullOrBlank()) {
+                savedGreetingName = greetingName.trim()
+            }
+            if (!editorUrl.isNullOrBlank()) {
+                savedEditorUrl = editorUrl.trim()
+            }
         }
 
         authPrefs.edit()
             .putBoolean("is_authorized", isUserAuthorized)
             .putBoolean("is_admin", isAdminUser)
             .putString("greeting_name", savedGreetingName)
+            .putString("editor_url", savedEditorUrl)
             .apply()
         updateNavigationMenuState()
     }
@@ -332,8 +345,25 @@ class MainActivity : AppCompatActivity() {
             }
             val titleLower = item.title?.toString()?.lowercase().orEmpty()
 
-            if (entryName.contains("admin") || titleLower.contains("админ")) {
-                item.isVisible = isUserAuthorized && isAdminUser
+            // Слот «Админка»: для админа — Админка, для обычного пользователя — Редактор, для гостя — скрыт
+            if (entryName.contains("admin") || entryName.contains("editor") ||
+                titleLower.contains("админ") || titleLower.contains("редакт")
+            ) {
+                when {
+                    isUserAuthorized && isAdminUser -> {
+                        item.isVisible = true
+                        item.title = "Админка"
+                        item.setIcon(android.R.drawable.ic_menu_manage)
+                    }
+                    isUserAuthorized && !isAdminUser -> {
+                        item.isVisible = true
+                        item.title = "Редактор"
+                        item.setIcon(android.R.drawable.ic_menu_edit)
+                    }
+                    else -> {
+                        item.isVisible = false
+                    }
+                }
             }
 
             if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
@@ -369,13 +399,16 @@ class MainActivity : AppCompatActivity() {
         val checkJs = """
             (function() {
                 var body = document.body;
-                if (!body) return JSON.stringify({ role: 'unknown', name: '' });
+                if (!body) return JSON.stringify({ role: 'unknown', name: '', editUrl: '' });
                 var attrAdmin = body.getAttribute('data-is-admin');
                 var attrName = body.getAttribute('data-greeting-name') || '';
                 var html = body.innerHTML || '';
                 var hasLogout = html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1;
                 var hasAdminLink = html.indexOf('admin_entry.php') !== -1 || html.indexOf('/admin/') !== -1;
                 var hasLoginLink = html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1;
+
+                var editLinkEl = document.querySelector('a[href*="/cabinet/edit.php?id="]');
+                var editUrl = editLinkEl ? editLinkEl.getAttribute('href') : '';
 
                 var role = 'unknown';
                 if (attrAdmin === '1') role = 'admin';
@@ -384,7 +417,7 @@ class MainActivity : AppCompatActivity() {
                 else if (hasLogout) role = 'user';
                 else if (hasLoginLink) role = 'guest';
 
-                return JSON.stringify({ role: role, name: attrName });
+                return JSON.stringify({ role: role, name: attrName, editUrl: editUrl });
             })();
         """.trimIndent()
 
@@ -392,25 +425,27 @@ class MainActivity : AppCompatActivity() {
             webView.evaluateJavascript(checkJs) { rawResult ->
                 var role = "unknown"
                 var parsedName = ""
+                var parsedEditUrl = ""
                 try {
                     val unwrapped = JSONTokener(rawResult ?: "").nextValue()?.toString().orEmpty()
                     if (unwrapped.startsWith("{")) {
                         val obj = JSONObject(unwrapped)
                         role = obj.optString("role", "unknown")
                         parsedName = obj.optString("name", "").trim()
+                        parsedEditUrl = obj.optString("editUrl", "").trim()
                     }
                 } catch (_: Exception) {
                 }
 
                 when (role) {
-                    "admin" -> setAuthState(authorized = true, isAdmin = true, greetingName = parsedName)
-                    "user" -> setAuthState(authorized = true, isAdmin = false, greetingName = parsedName)
+                    "admin" -> setAuthState(authorized = true, isAdmin = true, greetingName = parsedName, editorUrl = parsedEditUrl)
+                    "user" -> setAuthState(authorized = true, isAdmin = false, greetingName = parsedName, editorUrl = parsedEditUrl)
                     "guest" -> setAuthState(authorized = false, isAdmin = false)
                     else -> {
                         if (currentUrl.contains("/admin/")) {
-                            setAuthState(authorized = true, isAdmin = true, greetingName = parsedName)
+                            setAuthState(authorized = true, isAdmin = true, greetingName = parsedName, editorUrl = parsedEditUrl)
                         } else if (currentUrl.contains("/cabinet/")) {
-                            setAuthState(authorized = true, isAdmin = isAdminUser, greetingName = parsedName)
+                            setAuthState(authorized = true, isAdmin = isAdminUser, greetingName = parsedName, editorUrl = parsedEditUrl)
                         }
                     }
                 }
@@ -439,7 +474,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateSwipeRefreshState(url: String?) {
         val current = url?.lowercase().orEmpty()
-        val disablePullToRefresh = current.contains("code_editor") || current.contains("theme_builder")
+        val disablePullToRefresh = current.contains("code_editor") || current.contains("theme_builder") || current.contains("/cabinet/edit.php")
         binding.swipeRefresh.isEnabled = !disablePullToRefresh
         if (disablePullToRefresh) {
             binding.swipeRefresh.isRefreshing = false
@@ -538,6 +573,7 @@ class MainActivity : AppCompatActivity() {
         isUserAuthorized = authPrefs.getBoolean("is_authorized", false)
         isAdminUser = isUserAuthorized && authPrefs.getBoolean("is_admin", false)
         savedGreetingName = authPrefs.getString("greeting_name", "").orEmpty()
+        savedEditorUrl = authPrefs.getString("editor_url", "").orEmpty()
 
         sessionManager = SessionManager(this)
         sessionManager.captureCookiesFromWebView()
@@ -586,10 +622,22 @@ class MainActivity : AppCompatActivity() {
         binding.webView.loadUrl(SessionManager.URL_ADMIN)
     }
 
+    private fun openUserEditor() {
+        isLoggingOut = false
+        showLoadingInstant()
+        val target = when {
+            savedEditorUrl.startsWith("http") -> savedEditorUrl
+            savedEditorUrl.startsWith("/") -> "${SessionManager.BASE_URL}$savedEditorUrl"
+            else -> "${SessionManager.BASE_URL}/cabinet/edit.php"
+        }
+        binding.webView.loadUrl(target)
+    }
+
     private fun openRoute(route: String) {
         isLoggingOut = false
         when (route.trim().lowercase()) {
             "admin" -> openAdminSafely()
+            "editor" -> openUserEditor()
             "cabinet" -> {
                 showLoadingInstant()
                 binding.webView.loadUrl(SessionManager.URL_CABINET)
@@ -625,6 +673,7 @@ class MainActivity : AppCompatActivity() {
         val route = intent?.getStringExtra(EXTRA_INITIAL_ROUTE)?.trim()?.lowercase().orEmpty()
         return when (route) {
             "admin" -> if (isUserAuthorized && isAdminUser) SessionManager.URL_ADMIN else SessionManager.URL_CABINET
+            "editor" -> if (isUserAuthorized && !isAdminUser) "${SessionManager.BASE_URL}/cabinet/edit.php" else SessionManager.URL_CABINET
             "cabinet" -> SessionManager.URL_CABINET
             "analytics" -> SessionManager.URL_ANALYTICS
             "auth", "login" -> SessionManager.URL_AUTH
@@ -669,7 +718,10 @@ class MainActivity : AppCompatActivity() {
                 entryName.contains("cabinet") || title.contains("кабинет") -> openRoute("cabinet")
                 entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> openRoute("ai")
                 entryName.contains("support") || title.contains("поддерж") -> openRoute("support")
-                entryName.contains("admin") || title.contains("админ") -> openRoute("admin")
+                entryName.contains("admin") || entryName.contains("editor") ||
+                    title.contains("админ") || title.contains("редакт") -> {
+                    if (isAdminUser) openRoute("admin") else openRoute("editor")
+                }
                 entryName.contains("home") || title.contains("главн") -> openRoute(ROUTE_HOME)
                 else -> openRoute(ROUTE_HOME)
             }
