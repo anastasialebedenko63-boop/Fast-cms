@@ -260,7 +260,6 @@ class MainActivity : AppCompatActivity() {
             visibility = View.VISIBLE
         }
 
-        // Страховочное скрытие, если страница долго отвечает
         val safetyRunnable = Runnable { hideWelcomeOverlaySmoothly() }
         hideWelcomeRunnable = safetyRunnable
         mainHandler.postDelayed(safetyRunnable, 4500L)
@@ -674,6 +673,10 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
+            val defaultUa = userAgentString.orEmpty()
+            if (!defaultUa.contains("FastCmsApp")) {
+                userAgentString = "$defaultUa FastCmsApp/1.0 (Android)"
+            }
         }
 
         binding.webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
