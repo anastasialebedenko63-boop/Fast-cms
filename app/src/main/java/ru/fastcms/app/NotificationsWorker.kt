@@ -1,77 +1,107 @@
 package ru.fastcms.app
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
-import androidx.work.CoroutineWorker
+import android.content.Intent
+import android.media.RingtoneManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.Worker
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
-class NotificationsWorker(
-    appContext: Context,
-    workerParams: WorkerParameters
-) : CoroutineWorker(appContext, workerParams) {
+class NotificationWorker(
+    private val ctx: Context,
+    params: WorkerParameters
+) : Worker(ctx, params) {
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        val session = SessionManager(applicationContext)
-        val syncManager = SiteSyncManager(session)
-        val syncStatus = syncManager.checkForRemoteChanges()
+    override fun doWork(): Result {
+        val session = SessionManager(ctx)
+        val cookies = session.getCookiesHeader()
+        if (cookies.isNullOrBlank()) return Result.success()
 
-        if (syncStatus.hasNewChanges) {
-            NotificationHelper.showNotification(
-                context = applicationContext,
-                notifId = 9001,
-                title = applicationContext.getString(R.string.app_name),
-                body = applicationContext.getString(R.string.notif_site_updated),
-                targetRoute = MainActivity.ROUTE_HOME,
-                isAdminAlert = false
-            )
-        }
+        return try {
+            val conn = (URL("${SessionManager.BASE_URL}/api/notifications_poll.php").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("Cookie", cookies)
+                setRequestProperty("User-Agent", "FastCmsApp/1.0 (Android)")
+            }
 
-        if (!session.hasActiveSession()) {
-            return@withContext Result.success()
-        }
+            if (conn.responseCode == 200) {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val json = JSONObject(body)
+                val latest = json.optJSONObject("latest")
+                if (latest != null) {
+                    val notifId = latest.optString("id", "")
+                    val prefs = ctx.getSharedPreferences("fcms_push_state", Context.MODE_PRIVATE)
+                    val lastSeen = prefs.getString("last_id", "")
 
-        val sinceId = session.getLastNotificationId()
-        val endpoint = "${SessionManager.BASE_URL}/api/notifications.php?since_id=$sinceId"
-        val res = ApiClient.get(endpoint, session)
-
-        if (!res.ok || res.json == null) {
-            return@withContext Result.retry()
-        }
-
-        var maxId = sinceId
-        val items: JSONArray? = res.json.optJSONArray("notifications")
-            ?: res.json.optJSONArray("items")
-            ?: res.json.optJSONArray("data")
-
-        if (items != null && items.length() > 0) {
-            for (i in 0 until items.length()) {
-                val obj = items.optJSONObject(i) ?: continue
-                val id = obj.optLong("id", sinceId + i + 1)
-                val title = obj.optString("title", "Fast-cms уведомление")
-                val message = obj.optString("message", obj.optString("body", obj.optString("text", "Новое событие на сайте")))
-                val route = obj.optString("route", if (obj.optBoolean("is_admin", false)) "admin" else "cabinet")
-                val isAdminAlert = obj.optBoolean("is_admin", false) || route == "admin"
-
-                if (id > sinceId) {
-                    NotificationHelper.showNotification(
-                        context = applicationContext,
-                        notifId = (id % Int.MAX_VALUE).toInt().coerceAtLeast(1),
-                        title = title,
-                        body = message,
-                        targetRoute = route,
-                        isAdminAlert = isAdminAlert
-                    )
-                }
-                if (id > maxId) {
-                    maxId = id
+                    if (notifId.isNotEmpty() && notifId != lastSeen) {
+                        prefs.edit().putString("last_id", notifId).apply()
+                        showSystemPush(
+                            title = latest.optString("title", "Fast-cms"),
+                            text = latest.optString("text", "Новое уведомление"),
+                            targetPath = latest.optString("url", "/cabinet/")
+                        )
+                    }
                 }
             }
-            session.setLastNotificationId(maxId)
+            conn.disconnect()
+            Result.success()
+        } catch (_: Exception) {
+            Result.retry()
+        }
+    }
+
+    private fun showSystemPush(title: String, text: String, targetPath: String) {
+        val channelId = "fcms_alerts_sound"
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Уведомления Fast-cms",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                enableVibration(true)
+                setSound(soundUri, android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                    .build())
+            }
+            nm.createNotificationChannel(channel)
         }
 
-        session.touchActivity()
-        Result.success()
+        val fullUrl = if (targetPath.startsWith("http")) targetPath else "${SessionManager.BASE_URL}$targetPath"
+        val intent = Intent(ctx, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = android.net.Uri.parse(fullUrl)
+            putExtra(MainActivity.EXTRA_FROM_NOTIFICATION, true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            ctx,
+            title.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(ctx, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSound(soundUri)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        nm.notify(System.currentTimeMillis().toInt(), notif)
     }
 }
