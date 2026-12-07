@@ -93,13 +93,23 @@ class SessionManager(context: Context) {
     }
 
     fun getCookiesHeader(): String {
-        val saved = prefs.getString(KEY_COOKIES_HEADER, "") ?: ""
-        if (saved.isNotEmpty()) return saved
-        return try {
-            CookieManager.getInstance().getCookie(BASE_URL) ?: ""
+        val liveCookies = try {
+            val cm = CookieManager.getInstance()
+            val c1 = cm.getCookie(BASE_URL) ?: ""
+            val c2 = cm.getCookie("https://www.fast-cms.ru") ?: ""
+            val c3 = cm.getCookie(URL_CABINET) ?: ""
+            val c4 = cm.getCookie(URL_ADMIN) ?: ""
+            listOf(c1, c2, c3, c4)
+                .flatMap { it.split(";") }
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .joinToString("; ")
         } catch (_: Exception) {
             ""
         }
+        if (liveCookies.isNotEmpty()) return liveCookies
+        return prefs.getString(KEY_COOKIES_HEADER, "") ?: ""
     }
 
     fun getLastNotificationId(): Long = prefs.getLong(KEY_LAST_NOTIF_ID, 0L)
@@ -127,11 +137,14 @@ class SessionManager(context: Context) {
                 rawCookies.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { cookie ->
                     cm.setCookie(BASE_URL, cookie)
                     cm.setCookie("https://www.fast-cms.ru", cookie)
+                    cm.setCookie(URL_CABINET, cookie)
+                    cm.setCookie(URL_ADMIN, cookie)
                 }
             }
             val token = getAuthToken()
             if (token.isNotEmpty()) {
                 cm.setCookie(BASE_URL, "fcms_app_token=$token; Path=/; SameSite=Lax")
+                cm.setCookie("https://www.fast-cms.ru", "fcms_app_token=$token; Path=/; SameSite=Lax")
             }
             cm.flush()
         } catch (_: Exception) {
@@ -143,7 +156,9 @@ class SessionManager(context: Context) {
             val cm = CookieManager.getInstance()
             val c1 = cm.getCookie(BASE_URL) ?: ""
             val c2 = cm.getCookie("https://www.fast-cms.ru") ?: ""
-            val merged = listOf(c1, c2)
+            val c3 = cm.getCookie(URL_CABINET) ?: ""
+            val c4 = cm.getCookie(URL_ADMIN) ?: ""
+            val merged = listOf(c1, c2, c3, c4)
                 .flatMap { it.split(";") }
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
@@ -180,7 +195,7 @@ class SessionManager(context: Context) {
         const val BASE_URL = "https://fast-cms.ru"
         const val URL_HOME = "https://fast-cms.ru/"
         const val URL_CABINET = "https://fast-cms.ru/cabinet/"
-        const val URL_ADMIN = "https://fast-cms.ru/admin/"
+        const val URL_ADMIN = "https://fast-cms.ru/admin/index.php"
         const val URL_ANALYTICS = "https://fast-cms.ru/admin/index.php?tab=analytics"
         const val URL_AUTH = "https://fast-cms.ru/auth.php"
         const val URL_SITE_VERSION = "https://fast-cms.ru/api/site_version.php"
