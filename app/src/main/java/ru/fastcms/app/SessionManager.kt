@@ -201,7 +201,7 @@ class SessionManager(context: Context) {
         const val BASE_URL = "https://fast-cms.ru"
         const val URL_HOME = "https://fast-cms.ru/"
         const val URL_CABINET = "https://fast-cms.ru/cabinet/"
-        const val URL_ADMIN = "https://fast-cms.ru/admin/?attempt=1"
+        const val URL_ADMIN = "https://fast-cms.ru/cabinet/admin_entry.php"
         const val URL_ANALYTICS = "https://fast-cms.ru/admin/index.php?tab=analytics"
         const val URL_AUTH = "https://fast-cms.ru/auth.php"
         const val URL_SITE_VERSION = "https://fast-cms.ru/api/site_version.php"
