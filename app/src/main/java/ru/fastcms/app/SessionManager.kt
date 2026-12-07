@@ -54,7 +54,10 @@ class SessionManager(context: Context) {
         val role = json.optString("role", getUserRole()).trim().lowercase()
         val token = json.optString("token", json.optString("session_token", getAuthToken())).trim()
         val name = json.optString("name", json.optString("username", getDisplayName())).trim()
-        val confirmed = json.optBoolean("admin_confirmed", json.optBoolean("is_admin_confirmed", isAdminConfirmed()))
+        val confirmed = json.optBoolean(
+            "admin_confirmed",
+            json.optBoolean("is_admin_confirmed", isAdminConfirmed())
+        )
 
         val cookies = if (fallbackCookies.isNotBlank()) fallbackCookies else getCookiesHeader()
         if (id.isNotEmpty() || token.isNotEmpty() || cookies.isNotEmpty()) {
@@ -134,12 +137,15 @@ class SessionManager(context: Context) {
             cm.setAcceptCookie(true)
             val rawCookies = prefs.getString(KEY_COOKIES_HEADER, "") ?: ""
             if (rawCookies.isNotEmpty()) {
-                rawCookies.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { cookie ->
-                    cm.setCookie(BASE_URL, cookie)
-                    cm.setCookie("https://www.fast-cms.ru", cookie)
-                    cm.setCookie(URL_CABINET, cookie)
-                    cm.setCookie(URL_ADMIN, cookie)
-                }
+                rawCookies.split(";")
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .forEach { cookie ->
+                        cm.setCookie(BASE_URL, cookie)
+                        cm.setCookie("https://www.fast-cms.ru", cookie)
+                        cm.setCookie(URL_CABINET, cookie)
+                        cm.setCookie(URL_ADMIN, cookie)
+                    }
             }
             val token = getAuthToken()
             if (token.isNotEmpty()) {
@@ -192,4 +198,23 @@ class SessionManager(context: Context) {
     }
 
     companion object {
-        const val BASE_URL = "
+        const val BASE_URL = "https://fast-cms.ru"
+        const val URL_HOME = "https://fast-cms.ru/"
+        const val URL_CABINET = "https://fast-cms.ru/cabinet/"
+        const val URL_ADMIN = "https://fast-cms.ru/admin/?attempt=1"
+        const val URL_ANALYTICS = "https://fast-cms.ru/admin/index.php?tab=analytics"
+        const val URL_AUTH = "https://fast-cms.ru/auth.php"
+        const val URL_SITE_VERSION = "https://fast-cms.ru/api/site_version.php"
+
+        private const val PREFS_NAME = "fastcms_secure_session_v1"
+        private const val KEY_USER_ID = "user_id"
+        private const val KEY_USER_ROLE = "user_role"
+        private const val KEY_AUTH_TOKEN = "auth_token"
+        private const val KEY_COOKIES_HEADER = "cookies_header"
+        private const val KEY_DISPLAY_NAME = "display_name"
+        private const val KEY_ADMIN_CONFIRMED = "admin_confirmed"
+        private const val KEY_LAST_ACTIVE_MS = "last_active_ms"
+        private const val KEY_LAST_NOTIF_ID = "last_notif_id"
+        private const val KEY_SITE_REVISION = "site_revision"
+    }
+}
