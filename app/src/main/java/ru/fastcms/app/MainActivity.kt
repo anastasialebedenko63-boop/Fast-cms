@@ -30,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var sessionManager: SessionManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var isLoggingOut = false
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -113,6 +114,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun performLogout() {
+        isLoggingOut = true
+        sessionManager.clearSession()
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setAcceptCookie(true)
+            cm.removeSessionCookies(null)
+            cm.removeAllCookies(null)
+            cm.flush()
+        } catch (_: Exception) {
+        }
+        showLoadingInstant()
+        binding.webView.clearCache(true)
+        binding.webView.clearHistory()
+        binding.webView.loadUrl("${SessionManager.BASE_URL}/logout.php")
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,12 +162,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        sessionManager.captureCookiesFromWebView()
-        sessionManager.touchActivity()
+        if (!isLoggingOut) {
+            sessionManager.captureCookiesFromWebView()
+            sessionManager.touchActivity()
+        }
         flushCookies()
     }
 
     private fun openAdminSafely() {
+        isLoggingOut = false
         showLoadingInstant()
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
@@ -158,6 +179,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openRoute(route: String) {
+        isLoggingOut = false
         when (route.trim().lowercase()) {
             "admin" -> openAdminSafely()
             "cabinet" -> {
@@ -167,10 +189,6 @@ class MainActivity : AppCompatActivity() {
             "analytics" -> {
                 showLoadingInstant()
                 binding.webView.loadUrl(SessionManager.URL_ANALYTICS)
-            }
-            "templates" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl("${SessionManager.BASE_URL}/templates.php")
             }
             "ai" -> {
                 showLoadingInstant()
@@ -225,15 +243,35 @@ class MainActivity : AppCompatActivity() {
             }
 
             when {
-                entryName.contains("cabinet") || title.contains("кабинет") -> openRoute("cabinet")
-                entryName.contains("template") || title.contains("шаблон") -> openRoute("templates")
-                entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> openRoute("ai")
-                entryName.contains("support") || title.contains("поддерж") -> openRoute("support")
-                entryName.contains("admin") || title.contains("админ") -> openRoute("admin")
-                entryName.contains("home") || title.contains("главн") -> openRoute(ROUTE_HOME)
-                else -> openRoute(ROUTE_HOME)
+                entryName.contains("logout") || entryName.contains("exit") || title.contains("выйт") -> {
+                    performLogout()
+                    true
+                }
+                entryName.contains("cabinet") || title.contains("кабинет") -> {
+                    openRoute("cabinet")
+                    true
+                }
+                entryName.contains("ai") || entryName.contains("ии") || title.contains("ии") -> {
+                    openRoute("ai")
+                    true
+                }
+                entryName.contains("support") || title.contains("поддерж") -> {
+                    openRoute("support")
+                    true
+                }
+                entryName.contains("admin") || title.contains("админ") -> {
+                    openRoute("admin")
+                    true
+                }
+                entryName.contains("home") || title.contains("главн") -> {
+                    openRoute(ROUTE_HOME)
+                    true
+                }
+                else -> {
+                    openRoute(ROUTE_HOME)
+                    true
+                }
             }
-            true
         }
     }
 
@@ -298,9 +336,18 @@ class MainActivity : AppCompatActivity() {
                 binding.swipeRefresh.isRefreshing = false
                 updateSwipeRefreshState(url)
                 hideSiteNavigationInWebView(view)
-                sessionManager.captureCookiesFromWebView()
-                sessionManager.touchActivity()
-                flushCookies()
+                if (isLoggingOut) {
+                    try {
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                    } catch (_: Exception) {
+                    }
+                    isLoggingOut = false
+                } else {
+                    sessionManager.captureCookiesFromWebView()
+                    sessionManager.touchActivity()
+                    flushCookies()
+                }
             }
 
             override fun shouldOverrideUrlLoading(
