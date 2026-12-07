@@ -1,15 +1,18 @@
 package ru.fastcms.app
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -34,6 +37,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONObject
 import org.json.JSONTokener
 import ru.fastcms.app.databinding.ActivityMainBinding
@@ -51,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private var wasOnAuthPage = false
     private var pendingWelcomeAfterAuth = false
     private var activeNavItemId: Int = 0
+    private var fcmSyncedThisSession = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var hideWelcomeRunnable: Runnable? = null
@@ -113,6 +118,19 @@ class MainActivity : AppCompatActivity() {
     private fun flushCookies() {
         try {
             CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncFcmTokenIfAuthorized() {
+        if (!isUserAuthorized || fcmSyncedThisSession) return
+        fcmSyncedThisSession = true
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    MyFirebaseMessagingService.sendTokenToServer(this, token)
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -187,49 +205,19 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
         }
 
-        val spinner = ProgressBar(this).apply {
-            isIndeterminate = true
-        }
+        val spinner = ProgressBar(this).apply { isIndeterminate = true }
 
-        card.addView(brandRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(12) })
-
-        card.addView(badge, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(18) })
-
-        card.addView(title, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(10) })
-
-        card.addView(subtitle, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = dp(20) })
-
+        card.addView(brandRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        card.addView(badge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) })
+        card.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        card.addView(subtitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(20) })
         card.addView(spinner, LinearLayout.LayoutParams(dp(30), dp(30)))
 
-        val cardParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.CENTER
-        ).apply {
+        overlay.addView(card, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply {
             leftMargin = dp(22)
             rightMargin = dp(22)
-        }
-
-        overlay.addView(card, cardParams)
-        contentRoot.addView(
-            overlay,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+        })
+        contentRoot.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         welcomeOverlay = overlay
         welcomeBadgeView = badge
@@ -243,40 +231,27 @@ class MainActivity : AppCompatActivity() {
             text = if (isAdmin) "👑 АДМИНИСТРАТОР" else "✨ ЛИЧНЫЙ КАБИНЕТ"
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                if (isAdmin) {
-                    intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#EC4899"))
-                } else {
-                    intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#06B6D4"))
-                }
-            ).apply {
-                cornerRadius = dp(999).toFloat()
-            }
+                if (isAdmin) intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#EC4899"))
+                else intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#06B6D4"))
+            ).apply { cornerRadius = dp(999).toFloat() }
         }
-
         welcomeTitleView?.text = when {
             cleanName.isNotEmpty() -> "Добро пожаловать,\n$cleanName!"
             isAdmin -> "Добро пожаловать,\nАдминистратор!"
             else -> "Добро пожаловать!"
         }
-
-        welcomeSubView?.text = if (isAdmin) {
-            "Открываем панель управления платформой Fast-cms..."
-        } else {
-            "Рады видеть вас в личном кабинете Fast-cms..."
-        }
+        welcomeSubView?.text = if (isAdmin) "Открываем панель управления платформой Fast-cms..." else "Рады видеть вас в личном кабинете Fast-cms..."
     }
 
     private fun showWelcomeOverlay(name: String, isAdmin: Boolean) {
         ensureWelcomeOverlay()
         hideWelcomeRunnable?.let { mainHandler.removeCallbacks(it) }
         updateWelcomeContent(name, isAdmin)
-
         welcomeOverlay?.apply {
             animate().cancel()
             alpha = 1f
             visibility = View.VISIBLE
         }
-
         val safetyRunnable = Runnable { hideWelcomeOverlaySmoothly() }
         hideWelcomeRunnable = safetyRunnable
         mainHandler.postDelayed(safetyRunnable, 4500L)
@@ -292,14 +267,10 @@ class MainActivity : AppCompatActivity() {
     private fun hideWelcomeOverlaySmoothly() {
         val overlay = welcomeOverlay ?: return
         if (overlay.visibility != View.VISIBLE) return
-        overlay.animate()
-            .alpha(0f)
-            .setDuration(350L)
-            .withEndAction {
-                overlay.visibility = View.GONE
-                overlay.alpha = 1f
-            }
-            .start()
+        overlay.animate().alpha(0f).setDuration(350L).withEndAction {
+            overlay.visibility = View.GONE
+            overlay.alpha = 1f
+        }.start()
     }
 
     private fun setAuthState(
@@ -313,13 +284,11 @@ class MainActivity : AppCompatActivity() {
         if (!authorized) {
             savedGreetingName = ""
             savedEditorUrl = ""
+            fcmSyncedThisSession = false
         } else {
-            if (!greetingName.isNullOrBlank()) {
-                savedGreetingName = greetingName.trim()
-            }
-            if (!editorUrl.isNullOrBlank()) {
-                savedEditorUrl = editorUrl.trim()
-            }
+            if (!greetingName.isNullOrBlank()) savedGreetingName = greetingName.trim()
+            if (!editorUrl.isNullOrBlank()) savedEditorUrl = editorUrl.trim()
+            syncFcmTokenIfAuthorized()
         }
 
         authPrefs.edit()
@@ -338,14 +307,9 @@ class MainActivity : AppCompatActivity() {
 
         for (i in 0 until bottomNav.menu.size()) {
             val item = bottomNav.menu.getItem(i)
-            val entryName = try {
-                resources.getResourceEntryName(item.itemId).lowercase()
-            } catch (_: Exception) {
-                ""
-            }
+            val entryName = try { resources.getResourceEntryName(item.itemId).lowercase() } catch (_: Exception) { "" }
             val titleLower = item.title?.toString()?.lowercase().orEmpty()
 
-            // Слот «Админка»: для админа — Админка, для обычного пользователя — Редактор, для гостя — скрыт
             if (entryName.contains("admin") || entryName.contains("editor") ||
                 titleLower.contains("админ") || titleLower.contains("редакт")
             ) {
@@ -360,9 +324,7 @@ class MainActivity : AppCompatActivity() {
                         item.title = "Редактор"
                         item.setIcon(android.R.drawable.ic_menu_edit)
                     }
-                    else -> {
-                        item.isVisible = false
-                    }
+                    else -> item.isVisible = false
                 }
             }
 
@@ -406,17 +368,14 @@ class MainActivity : AppCompatActivity() {
                 var hasLogout = html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1;
                 var hasAdminLink = html.indexOf('admin_entry.php') !== -1 || html.indexOf('/admin/') !== -1;
                 var hasLoginLink = html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1;
-
                 var editLinkEl = document.querySelector('a[href*="/cabinet/edit.php?id="]');
                 var editUrl = editLinkEl ? editLinkEl.getAttribute('href') : '';
-
                 var role = 'unknown';
                 if (attrAdmin === '1') role = 'admin';
                 else if (attrAdmin === '0') role = 'user';
                 else if (hasAdminLink) role = 'admin';
                 else if (hasLogout) role = 'user';
                 else if (hasLoginLink) role = 'guest';
-
                 return JSON.stringify({ role: role, name: attrName, editUrl: editUrl });
             })();
         """.trimIndent()
@@ -442,17 +401,13 @@ class MainActivity : AppCompatActivity() {
                     "user" -> setAuthState(authorized = true, isAdmin = false, greetingName = parsedName, editorUrl = parsedEditUrl)
                     "guest" -> setAuthState(authorized = false, isAdmin = false)
                     else -> {
-                        if (currentUrl.contains("/admin/")) {
-                            setAuthState(authorized = true, isAdmin = true, greetingName = parsedName, editorUrl = parsedEditUrl)
-                        } else if (currentUrl.contains("/cabinet/")) {
-                            setAuthState(authorized = true, isAdmin = isAdminUser, greetingName = parsedName, editorUrl = parsedEditUrl)
-                        }
+                        if (currentUrl.contains("/admin/")) setAuthState(true, true, parsedName, parsedEditUrl)
+                        else if (currentUrl.contains("/cabinet/")) setAuthState(true, isAdminUser, parsedName, parsedEditUrl)
                     }
                 }
 
                 if (pendingWelcomeAfterAuth || welcomeOverlay?.visibility == View.VISIBLE) {
-                    val displayName = parsedName.ifEmpty { savedGreetingName }
-                    updateWelcomeContent(displayName, isAdminUser)
+                    updateWelcomeContent(parsedName.ifEmpty { savedGreetingName }, isAdminUser)
                     scheduleHideWelcomeOverlay(1500L)
                     pendingWelcomeAfterAuth = false
                 }
@@ -476,9 +431,7 @@ class MainActivity : AppCompatActivity() {
         val current = url?.lowercase().orEmpty()
         val disablePullToRefresh = current.contains("code_editor") || current.contains("theme_builder") || current.contains("/cabinet/edit.php")
         binding.swipeRefresh.isEnabled = !disablePullToRefresh
-        if (disablePullToRefresh) {
-            binding.swipeRefresh.isRefreshing = false
-        }
+        if (disablePullToRefresh) binding.swipeRefresh.isRefreshing = false
     }
 
     private fun hideSiteNavigationInWebView(view: WebView?) {
@@ -489,29 +442,15 @@ class MainActivity : AppCompatActivity() {
                 var style = document.createElement('style');
                 style.id = 'fcms-app-clean-css';
                 style.textContent = `
-                    html, body {
-                        background-color: #060913 !important;
-                    }
-                    .fcms-sidebar-trigger,
-                    .fcms-drawer,
-                    header,
-                    nav.navbar,
-                    .topbar,
-                    .top-nav,
-                    .site-header,
-                    .admin-nav,
-                    [class*="sidebar-toggle"],
-                    [class*="mobile-menu"] {
+                    html, body { background-color: #060913 !important; }
+                    .fcms-sidebar-trigger, .fcms-drawer, header, nav.navbar, .topbar, .top-nav, .site-header, .admin-nav {
                         display: none !important;
                     }
                 `;
                 (document.head || document.documentElement).appendChild(style);
             })();
         """.trimIndent()
-        try {
-            webView.evaluateJavascript(js, null)
-        } catch (_: Exception) {
-        }
+        try { webView.evaluateJavascript(js, null) } catch (_: Exception) {}
     }
 
     private fun performLogout() {
@@ -527,8 +466,7 @@ class MainActivity : AppCompatActivity() {
             cm.removeSessionCookies(null)
             cm.removeAllCookies(null)
             cm.flush()
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) {}
         showLoadingInstant()
         binding.webView.clearCache(true)
         binding.webView.clearHistory()
@@ -547,14 +485,10 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Остаться") { dialog, _ ->
                 dialog.dismiss()
-                if (previousItemId != 0) {
-                    bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
-                }
+                if (previousItemId != 0) bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
             }
             .setOnCancelListener {
-                if (previousItemId != 0) {
-                    bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
-                }
+                if (previousItemId != 0) bottomNav?.menu?.findItem(previousItemId)?.isChecked = true
             }
             .show()
     }
@@ -569,6 +503,13 @@ class MainActivity : AppCompatActivity() {
         window.decorView.setBackgroundColor(darkBg)
         binding.root.setBackgroundColor(darkBg)
         binding.webView.setBackgroundColor(darkBg)
+
+        // Запрос разрешения на Push-уведомления (Android 13+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
 
         isUserAuthorized = authPrefs.getBoolean("is_authorized", false)
         isAdminUser = isUserAuthorized && authPrefs.getBoolean("is_admin", false)
@@ -585,9 +526,8 @@ class MainActivity : AppCompatActivity() {
         updateNavigationMenuState()
         setupBackNavigation()
 
-        val initialUrl = resolveTargetUrl(intent)
         showLoadingInstant()
-        binding.webView.loadUrl(initialUrl)
+        binding.webView.loadUrl(resolveTargetUrl(intent))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -638,34 +578,12 @@ class MainActivity : AppCompatActivity() {
         when (route.trim().lowercase()) {
             "admin" -> openAdminSafely()
             "editor" -> openUserEditor()
-            "cabinet" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_CABINET)
-            }
-            "analytics" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_ANALYTICS)
-            }
-            "ai" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/ai.php")
-            }
-            "support" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/support.php")
-            }
-            "auth", "login" -> {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_AUTH)
-            }
-            ROUTE_HOME -> {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_HOME)
-            }
-            else -> {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_HOME)
-            }
+            "cabinet" -> { showLoadingInstant(); binding.webView.loadUrl(SessionManager.URL_CABINET) }
+            "analytics" -> { showLoadingInstant(); binding.webView.loadUrl(SessionManager.URL_ANALYTICS) }
+            "ai" -> { showLoadingInstant(); binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/ai.php") }
+            "support" -> { showLoadingInstant(); binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/support.php") }
+            "auth", "login" -> { showLoadingInstant(); binding.webView.loadUrl(SessionManager.URL_AUTH) }
+            else -> { showLoadingInstant(); binding.webView.loadUrl(SessionManager.URL_HOME) }
         }
     }
 
@@ -680,11 +598,7 @@ class MainActivity : AppCompatActivity() {
             ROUTE_HOME -> SessionManager.URL_HOME
             else -> {
                 val dataUri = intent?.data
-                if (dataUri != null && !dataUri.toString().isNullOrBlank()) {
-                    dataUri.toString()
-                } else {
-                    SessionManager.URL_HOME
-                }
+                if (dataUri != null && !dataUri.toString().isNullOrBlank()) dataUri.toString() else SessionManager.URL_HOME
             }
         }
     }
@@ -694,22 +608,14 @@ class MainActivity : AppCompatActivity() {
         activeNavItemId = bottomNav.selectedItemId
         bottomNav.setOnItemSelectedListener { item ->
             val title = item.title?.toString()?.trim()?.lowercase().orEmpty()
-            val entryName = try {
-                resources.getResourceEntryName(item.itemId).lowercase()
-            } catch (_: Exception) {
-                ""
-            }
+            val entryName = try { resources.getResourceEntryName(item.itemId).lowercase() } catch (_: Exception) { "" }
 
             if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
                 title.contains("выйт") || title.contains("вход") ||
                 title.contains("войт") || title.contains("регистр")
             ) {
-                if (isUserAuthorized) {
-                    showLogoutConfirmDialog(activeNavItemId)
-                } else {
-                    activeNavItemId = item.itemId
-                    openRoute("auth")
-                }
+                if (isUserAuthorized) showLogoutConfirmDialog(activeNavItemId)
+                else { activeNavItemId = item.itemId; openRoute("auth") }
                 return@setOnItemSelectedListener true
             }
 
@@ -722,7 +628,6 @@ class MainActivity : AppCompatActivity() {
                     title.contains("админ") || title.contains("редакт") -> {
                     if (isAdminUser) openRoute("admin") else openRoute("editor")
                 }
-                entryName.contains("home") || title.contains("главн") -> openRoute(ROUTE_HOME)
                 else -> openRoute(ROUTE_HOME)
             }
             true
@@ -749,36 +654,21 @@ class MainActivity : AppCompatActivity() {
 
         binding.webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             try {
-                val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                    .ifBlank { "file_${System.currentTimeMillis()}" }
-                val cookies = CookieManager.getInstance().getCookie(url)
-                    ?: sessionManager.getCookiesHeader()
-
+                val fileName = URLUtil.guessFileName(url, contentDisposition, mimeType).ifBlank { "file_${System.currentTimeMillis()}" }
+                val cookies = CookieManager.getInstance().getCookie(url) ?: sessionManager.getCookiesHeader()
                 val request = DownloadManager.Request(Uri.parse(url)).apply {
-                    if (!mimeType.isNullOrBlank()) {
-                        setMimeType(mimeType)
-                    }
-                    if (!cookies.isNullOrBlank()) {
-                        addRequestHeader("Cookie", cookies)
-                    }
-                    if (!userAgent.isNullOrBlank()) {
-                        addRequestHeader("User-Agent", userAgent)
-                    }
+                    if (!mimeType.isNullOrBlank()) setMimeType(mimeType)
+                    if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
+                    if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
                     setTitle(fileName)
                     setDescription("Загрузка файла...")
                     setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                     setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                 }
-
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                dm.enqueue(request)
+                (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
                 Toast.makeText(this, "Скачивание: $fileName", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Не удалось скачать файл", Toast.LENGTH_SHORT).show()
-                }
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
             }
         }
 
@@ -787,15 +677,13 @@ class MainActivity : AppCompatActivity() {
                 super.onPageStarted(view, url, favicon)
                 findProgressBar()?.visibility = View.VISIBLE
                 updateSwipeRefreshState(url)
-
                 val currentUrl = url?.lowercase().orEmpty()
                 if (currentUrl.contains("/auth.php") || currentUrl.contains("/register.php")) {
                     wasOnAuthPage = true
                 } else if (wasOnAuthPage && (currentUrl.contains("/cabinet") || currentUrl.contains("/admin"))) {
                     wasOnAuthPage = false
                     pendingWelcomeAfterAuth = true
-                    val targetIsAdmin = currentUrl.contains("/admin") || isAdminUser
-                    showWelcomeOverlay(savedGreetingName, targetIsAdmin)
+                    showWelcomeOverlay(savedGreetingName, currentUrl.contains("/admin") || isAdminUser)
                 }
             }
 
@@ -810,8 +698,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         CookieManager.getInstance().removeAllCookies(null)
                         CookieManager.getInstance().flush()
-                    } catch (_: Exception) {
-                    }
+                    } catch (_: Exception) {}
                     isLoggingOut = false
                     setAuthState(authorized = false, isAdmin = false)
                 } else {
@@ -822,24 +709,11 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUri = request?.url ?: return false
-                val targetUrl = targetUri.toString()
                 val host = targetUri.host?.lowercase().orEmpty()
-
-                if (host.endsWith("fast-cms.ru")) {
-                    return false
-                }
-
-                return try {
-                    startActivity(Intent(Intent.ACTION_VIEW, targetUri))
-                    true
-                } catch (_: Exception) {
-                    targetUrl.isEmpty()
-                }
+                if (host.endsWith("fast-cms.ru")) return false
+                return try { startActivity(Intent(Intent.ACTION_VIEW, targetUri)); true } catch (_: Exception) { false }
             }
         }
 
@@ -848,9 +722,7 @@ class MainActivity : AppCompatActivity() {
                 super.onProgressChanged(view, newProgress)
                 val bar = findProgressBar() ?: return
                 bar.progress = newProgress
-                if (newProgress >= 100) {
-                    bar.visibility = View.GONE
-                }
+                if (newProgress >= 100) bar.visibility = View.GONE
             }
 
             override fun onShowFileChooser(
@@ -860,7 +732,6 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 fileChooserCallback?.onReceiveValue(null)
                 fileChooserCallback = filePathCallback
-
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "*/*"
@@ -868,37 +739,23 @@ class MainActivity : AppCompatActivity() {
                         putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
                 }
-
-                return try {
-                    fileChooserLauncher.launch(intent)
-                    true
-                } catch (_: Exception) {
-                    fileChooserCallback?.onReceiveValue(null)
-                    fileChooserCallback = null
-                    false
+                return try { fileChooserLauncher.launch(intent); true } catch (_: Exception) {
+                    fileChooserCallback?.onReceiveValue(null); fileChooserCallback = null; false
                 }
             }
         }
     }
 
     private fun setupSwipeRefresh() {
-        binding.swipeRefresh.setOnChildScrollUpCallback { _, _ ->
-            binding.webView.scrollY > 0
-        }
-        binding.swipeRefresh.setOnRefreshListener {
-            binding.webView.reload()
-        }
+        binding.swipeRefresh.setOnChildScrollUpCallback { _, _ -> binding.webView.scrollY > 0 }
+        binding.swipeRefresh.setOnRefreshListener { binding.webView.reload() }
     }
 
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (binding.webView.canGoBack()) {
-                    binding.webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
+                if (binding.webView.canGoBack()) binding.webView.goBack()
+                else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
             }
         })
     }
