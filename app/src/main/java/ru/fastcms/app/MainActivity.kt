@@ -15,7 +15,6 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.ProgressBar
-import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -71,6 +70,36 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideSiteNavigationInWebView(view: WebView?) {
+        val webView = view ?: return
+        val js = """
+            (function() {
+                if (document.getElementById('fcms-app-clean-css')) return;
+                var style = document.createElement('style');
+                style.id = 'fcms-app-clean-css';
+                style.textContent = `
+                    .fcms-sidebar-trigger,
+                    .fcms-drawer,
+                    header,
+                    nav.navbar,
+                    .topbar,
+                    .top-nav,
+                    .site-header,
+                    .admin-nav,
+                    [class*="sidebar-toggle"],
+                    [class*="mobile-menu"] {
+                        display: none !important;
+                    }
+                `;
+                (document.head || document.documentElement).appendChild(style);
+            })();
+        """.trimIndent()
+        try {
+            webView.evaluateJavascript(js, null)
+        } catch (_: Exception) {
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -108,22 +137,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAdminSafely() {
-        try {
-            if (!sessionManager.isAdminConfirmed()) {
-                startActivity(Intent(this, AdminConfirmActivity::class.java))
-            } else {
-                showLoadingInstant()
-                binding.webView.loadUrl(SessionManager.URL_ADMIN)
-            }
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Ошибка открытия админки: ${e.localizedMessage ?: "неизвестная ошибка"}",
-                Toast.LENGTH_SHORT
-            ).show()
-            showLoadingInstant()
-            binding.webView.loadUrl(SessionManager.URL_ADMIN)
-        }
+        showLoadingInstant()
+        binding.webView.loadUrl(SessionManager.URL_ADMIN)
     }
 
     private fun openRoute(route: String) {
@@ -147,12 +162,7 @@ class MainActivity : AppCompatActivity() {
             }
             "support" -> {
                 showLoadingInstant()
-                val supportUrl = if (sessionManager.isAdminConfirmed()) {
-                    "${SessionManager.BASE_URL}/admin/support.php"
-                } else {
-                    "${SessionManager.BASE_URL}/cabinet/support.php"
-                }
-                binding.webView.loadUrl(supportUrl)
+                binding.webView.loadUrl("${SessionManager.BASE_URL}/cabinet/support.php")
             }
             "auth", "login" -> {
                 showLoadingInstant()
@@ -172,17 +182,7 @@ class MainActivity : AppCompatActivity() {
     private fun resolveTargetUrl(intent: Intent?): String {
         val route = intent?.getStringExtra(EXTRA_INITIAL_ROUTE)?.trim()?.lowercase().orEmpty()
         return when (route) {
-            "admin" -> {
-                if (!sessionManager.isAdminConfirmed()) {
-                    try {
-                        startActivity(Intent(this, AdminConfirmActivity::class.java))
-                    } catch (_: Exception) {
-                    }
-                    SessionManager.URL_CABINET
-                } else {
-                    SessionManager.URL_ADMIN
-                }
-            }
+            "admin" -> SessionManager.URL_ADMIN
             "cabinet" -> SessionManager.URL_CABINET
             "analytics" -> SessionManager.URL_ANALYTICS
             "auth", "login" -> SessionManager.URL_AUTH
@@ -245,6 +245,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 findProgressBar()?.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
+                hideSiteNavigationInWebView(view)
                 sessionManager.captureCookiesFromWebView()
                 sessionManager.touchActivity()
                 flushCookies()
@@ -259,14 +260,6 @@ class MainActivity : AppCompatActivity() {
                 val host = targetUri.host?.lowercase().orEmpty()
 
                 if (host.endsWith("fast-cms.ru")) {
-                    if (targetUri.path?.startsWith("/admin") == true && !sessionManager.isAdminConfirmed()) {
-                        try {
-                            startActivity(Intent(this@MainActivity, AdminConfirmActivity::class.java))
-                        } catch (_: Exception) {
-                            return false
-                        }
-                        return true
-                    }
                     return false
                 }
 
