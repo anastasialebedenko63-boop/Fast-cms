@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var isLoggingOut = false
     private var isUserAuthorized = false
+    private var isAdminUser = false
     private var activeNavItemId: Int = 0
 
     private val authPrefs by lazy {
@@ -76,13 +77,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setAuthorizedState(authorized: Boolean) {
+    private fun setAuthState(authorized: Boolean, isAdmin: Boolean) {
         isUserAuthorized = authorized
-        authPrefs.edit().putBoolean("is_authorized", authorized).apply()
-        updateAuthMenuItem()
+        isAdminUser = authorized && isAdmin
+        authPrefs.edit()
+            .putBoolean("is_authorized", isUserAuthorized)
+            .putBoolean("is_admin", isAdminUser)
+            .apply()
+        updateNavigationMenuState()
     }
 
-    private fun updateAuthMenuItem() {
+    private fun updateNavigationMenuState() {
         val bottomNav = findBottomNav() ?: return
         val isCompactScreen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density) < 380f
         val loginLabel = if (isCompactScreen) "Вход/Рег." else "Вход / Регистрация"
@@ -96,6 +101,12 @@ class MainActivity : AppCompatActivity() {
             }
             val titleLower = item.title?.toString()?.lowercase().orEmpty()
 
+            // Вкладка «Админка» видна только после входа под аккаунтом администратора
+            if (entryName.contains("admin") || titleLower.contains("админ")) {
+                item.isVisible = isUserAuthorized && isAdminUser
+            }
+
+            // Переключение «Выйти» / «Вход / Регистрация»
             if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
                 titleLower.contains("выйт") || titleLower.contains("вход") ||
                 titleLower.contains("войт") || titleLower.contains("регистр")
@@ -120,36 +131,46 @@ class MainActivity : AppCompatActivity() {
             currentUrl.contains("logged_out=1") ||
             currentUrl.contains("account_deleted=1")
         ) {
-            setAuthorizedState(false)
+            setAuthState(authorized = false, isAdmin = false)
             return
         }
 
-        if (currentUrl.contains("/cabinet/") || currentUrl.contains("/admin/")) {
-            setAuthorizedState(true)
+        if (currentUrl.contains("/admin/")) {
+            setAuthState(authorized = true, isAdmin = true)
             return
         }
 
         val webView = view ?: return
         val checkJs = """
             (function() {
-                var html = document.body ? document.body.innerHTML : '';
-                if (html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1) {
-                    return '1';
-                }
-                if (html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1) {
-                    return '0';
-                }
+                var body = document.body;
+                if (!body) return 'unknown';
+                var attrAdmin = body.getAttribute('data-is-admin');
+                var html = body.innerHTML || '';
+                var hasLogout = html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1;
+                var hasAdminLink = html.indexOf('admin_entry.php') !== -1 || html.indexOf('/admin/') !== -1;
+                var hasLoginLink = html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1;
+
+                if (attrAdmin === '1') return 'admin';
+                if (attrAdmin === '0') return 'user';
+                if (hasAdminLink) return 'admin';
+                if (hasLogout) return 'user';
+                if (hasLoginLink) return 'guest';
                 return 'unknown';
             })();
         """.trimIndent()
 
         try {
             webView.evaluateJavascript(checkJs) { rawResult ->
-                val cleaned = rawResult?.trim('"')
-                if (cleaned == "1") {
-                    setAuthorizedState(true)
-                } else if (cleaned == "0") {
-                    setAuthorizedState(false)
+                when (rawResult?.trim('"')) {
+                    "admin" -> setAuthState(authorized = true, isAdmin = true)
+                    "user" -> setAuthState(authorized = true, isAdmin = false)
+                    "guest" -> setAuthState(authorized = false, isAdmin = false)
+                    else -> {
+                        if (currentUrl.contains("/cabinet/")) {
+                            setAuthState(authorized = true, isAdmin = isAdminUser)
+                        }
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -204,8 +225,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun performLogout() {
         isLoggingOut = true
+        activeNavItemId = 0
         sessionManager.clearSession()
-        setAuthorizedState(false)
+        setAuthState(authorized = false, isAdmin = false)
         try {
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
@@ -251,6 +273,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         isUserAuthorized = authPrefs.getBoolean("is_authorized", false)
+        isAdminUser = isUserAuthorized && authPrefs.getBoolean("is_admin", false)
 
         sessionManager = SessionManager(this)
         sessionManager.captureCookiesFromWebView()
@@ -259,7 +282,7 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupSwipeRefresh()
         setupBottomNavigation()
-        updateAuthMenuItem()
+        updateNavigationMenuState()
         setupBackNavigation()
 
         val initialUrl = resolveTargetUrl(intent)
@@ -272,7 +295,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
-        updateAuthMenuItem()
+        updateNavigationMenuState()
         showLoadingInstant()
         binding.webView.loadUrl(resolveTargetUrl(intent))
     }
@@ -287,6 +310,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAdminSafely() {
+        if (!isUserAuthorized || !isAdminUser) {
+            openRoute("cabinet")
+            return
+        }
         isLoggingOut = false
         showLoadingInstant()
         sessionManager.captureCookiesFromWebView()
@@ -333,7 +360,7 @@ class MainActivity : AppCompatActivity() {
     private fun resolveTargetUrl(intent: Intent?): String {
         val route = intent?.getStringExtra(EXTRA_INITIAL_ROUTE)?.trim()?.lowercase().orEmpty()
         return when (route) {
-            "admin" -> SessionManager.URL_ADMIN
+            "admin" -> if (isUserAuthorized && isAdminUser) SessionManager.URL_ADMIN else SessionManager.URL_CABINET
             "cabinet" -> SessionManager.URL_CABINET
             "analytics" -> SessionManager.URL_ANALYTICS
             "auth", "login" -> SessionManager.URL_AUTH
@@ -455,7 +482,7 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                     }
                     isLoggingOut = false
-                    setAuthorizedState(false)
+                    setAuthState(authorized = false, isAdmin = false)
                 } else {
                     sessionManager.captureCookiesFromWebView()
                     sessionManager.touchActivity()
