@@ -141,12 +141,7 @@ class MainActivity : AppCompatActivity() {
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
         flushCookies()
-
-        val headers = mapOf(
-            "X-Requested-With" to "XMLHttpRequest",
-            "Referer" to SessionManager.URL_CABINET
-        )
-        binding.webView.loadUrl(SessionManager.URL_ADMIN, headers)
+        binding.webView.loadUrl(SessionManager.URL_ADMIN)
     }
 
     private fun openRoute(route: String) {
