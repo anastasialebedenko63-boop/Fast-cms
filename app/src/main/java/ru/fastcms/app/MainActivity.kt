@@ -232,7 +232,6 @@ class MainActivity : AppCompatActivity() {
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = "$userAgentString FastCmsAndroidApp/1.0"
         }
 
         binding.webView.webViewClient = object : WebViewClient() {
