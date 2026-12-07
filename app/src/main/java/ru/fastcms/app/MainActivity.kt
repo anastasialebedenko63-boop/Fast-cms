@@ -3,6 +3,7 @@ package ru.fastcms.app
 import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -32,7 +33,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sessionManager: SessionManager
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var isLoggingOut = false
+    private var isUserAuthorized = false
     private var activeNavItemId: Int = 0
+
+    private val authPrefs by lazy {
+        getSharedPreferences("fcms_auth_state", Context.MODE_PRIVATE)
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.GetMultipleContents()
@@ -66,6 +72,86 @@ class MainActivity : AppCompatActivity() {
     private fun flushCookies() {
         try {
             CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun setAuthorizedState(authorized: Boolean) {
+        isUserAuthorized = authorized
+        authPrefs.edit().putBoolean("is_authorized", authorized).apply()
+        updateAuthMenuItem()
+    }
+
+    private fun updateAuthMenuItem() {
+        val bottomNav = findBottomNav() ?: return
+        val isCompactScreen = (resources.displayMetrics.widthPixels / resources.displayMetrics.density) < 380f
+        val loginLabel = if (isCompactScreen) "Вход/Рег." else "Вход / Регистрация"
+
+        for (i in 0 until bottomNav.menu.size()) {
+            val item = bottomNav.menu.getItem(i)
+            val entryName = try {
+                resources.getResourceEntryName(item.itemId).lowercase()
+            } catch (_: Exception) {
+                ""
+            }
+            val titleLower = item.title?.toString()?.lowercase().orEmpty()
+
+            if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
+                titleLower.contains("выйт") || titleLower.contains("вход") ||
+                titleLower.contains("войт") || titleLower.contains("регистр")
+            ) {
+                if (isUserAuthorized) {
+                    item.title = "Выйти"
+                    item.setIcon(android.R.drawable.ic_lock_power_off)
+                } else {
+                    item.title = loginLabel
+                    item.setIcon(android.R.drawable.ic_menu_directions)
+                }
+            }
+        }
+    }
+
+    private fun detectAuthStateFromPage(view: WebView?, url: String?) {
+        val currentUrl = url?.lowercase().orEmpty()
+        if (currentUrl.isEmpty()) return
+
+        if (currentUrl.contains("/auth.php") ||
+            currentUrl.contains("/register.php") ||
+            currentUrl.contains("logged_out=1") ||
+            currentUrl.contains("account_deleted=1")
+        ) {
+            setAuthorizedState(false)
+            return
+        }
+
+        if (currentUrl.contains("/cabinet/") || currentUrl.contains("/admin/")) {
+            setAuthorizedState(true)
+            return
+        }
+
+        val webView = view ?: return
+        val checkJs = """
+            (function() {
+                var html = document.body ? document.body.innerHTML : '';
+                if (html.indexOf('logout.php') !== -1 || html.indexOf('Выйти') !== -1) {
+                    return '1';
+                }
+                if (html.indexOf('auth.php') !== -1 || html.indexOf('register.php') !== -1) {
+                    return '0';
+                }
+                return 'unknown';
+            })();
+        """.trimIndent()
+
+        try {
+            webView.evaluateJavascript(checkJs) { rawResult ->
+                val cleaned = rawResult?.trim('"')
+                if (cleaned == "1") {
+                    setAuthorizedState(true)
+                } else if (cleaned == "0") {
+                    setAuthorizedState(false)
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -119,6 +205,7 @@ class MainActivity : AppCompatActivity() {
     private fun performLogout() {
         isLoggingOut = true
         sessionManager.clearSession()
+        setAuthorizedState(false)
         try {
             val cm = CookieManager.getInstance()
             cm.setAcceptCookie(true)
@@ -163,6 +250,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        isUserAuthorized = authPrefs.getBoolean("is_authorized", false)
+
         sessionManager = SessionManager(this)
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
@@ -170,6 +259,7 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupSwipeRefresh()
         setupBottomNavigation()
+        updateAuthMenuItem()
         setupBackNavigation()
 
         val initialUrl = resolveTargetUrl(intent)
@@ -182,6 +272,7 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         sessionManager.captureCookiesFromWebView()
         sessionManager.syncCookiesToWebView()
+        updateAuthMenuItem()
         showLoadingInstant()
         binding.webView.loadUrl(resolveTargetUrl(intent))
     }
@@ -269,8 +360,16 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
 
-            if (entryName.contains("logout") || entryName.contains("exit") || title.contains("выйт")) {
-                showLogoutConfirmDialog(activeNavItemId)
+            if (entryName.contains("logout") || entryName.contains("exit") || entryName.contains("auth") ||
+                title.contains("выйт") || title.contains("вход") ||
+                title.contains("войт") || title.contains("регистр")
+            ) {
+                if (isUserAuthorized) {
+                    showLogoutConfirmDialog(activeNavItemId)
+                } else {
+                    activeNavItemId = item.itemId
+                    openRoute("auth")
+                }
                 return@setOnItemSelectedListener true
             }
 
@@ -348,6 +447,7 @@ class MainActivity : AppCompatActivity() {
                 binding.swipeRefresh.isRefreshing = false
                 updateSwipeRefreshState(url)
                 hideSiteNavigationInWebView(view)
+
                 if (isLoggingOut) {
                     try {
                         CookieManager.getInstance().removeAllCookies(null)
@@ -355,10 +455,12 @@ class MainActivity : AppCompatActivity() {
                     } catch (_: Exception) {
                     }
                     isLoggingOut = false
+                    setAuthorizedState(false)
                 } else {
                     sessionManager.captureCookiesFromWebView()
                     sessionManager.touchActivity()
                     flushCookies()
+                    detectAuthStateFromPage(view, url)
                 }
             }
 
