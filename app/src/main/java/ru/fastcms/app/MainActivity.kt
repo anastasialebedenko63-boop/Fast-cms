@@ -138,7 +138,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun openAdminSafely() {
         showLoadingInstant()
-        binding.webView.loadUrl(SessionManager.URL_ADMIN)
+        sessionManager.captureCookiesFromWebView()
+        sessionManager.syncCookiesToWebView()
+        flushCookies()
+
+        val headers = mapOf(
+            "X-Requested-With" to "XMLHttpRequest",
+            "Referer" to SessionManager.URL_CABINET
+        )
+        binding.webView.loadUrl(SessionManager.URL_ADMIN, headers)
     }
 
     private fun openRoute(route: String) {
